@@ -45,6 +45,15 @@ describe('OpenAI voice safeguards',()=>{
   const v=new OpenAiVoice('s',events());await v.start('en');channel.event({type:'conversation.item.input_audio_transcription.completed',item_id:'1',transcript:'hi'});await flush();
   channel.event({type:'input_audio_buffer.speech_started'});expect(channel.sent.some(x=>x.type==='response.cancel')).toBe(true);v.stop();
  });
+ it('does not answer a late transcript while a newer utterance is in progress',async()=>{
+  const e=events(),v=new OpenAiVoice('s',e);await v.start('auto');
+  channel.event({type:'input_audio_buffer.speech_started',item_id:'old'});
+  channel.event({type:'input_audio_buffer.speech_started',item_id:'new'});
+  channel.event({type:'conversation.item.input_audio_transcription.completed',item_id:'old',transcript:'Old question'});await flush();
+  expect(e.question).not.toHaveBeenCalled();
+  channel.event({type:'conversation.item.input_audio_transcription.completed',item_id:'new',transcript:'New question'});await flush();
+  expect(e.question).toHaveBeenCalledWith('New question');v.stop();
+ });
  it('deduplicates transcripts and closes microphone, peer and audio',async()=>{
   const e=events(),v=new OpenAiVoice('s',e);await v.start('auto');const event={type:'conversation.item.input_audio_transcription.completed',item_id:'same',transcript:'hello'};
   channel.event(event);channel.event(event);await flush();expect(e.question).toHaveBeenCalledTimes(1);

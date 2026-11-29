@@ -11,7 +11,7 @@ const server=spawn(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'-
 let log='';server.stdout.on('data',b=>log+=b);server.stderr.on('data',b=>log+=b);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const results=[],errors=[],external=[];let browser,page;
-async function check(name,fn){if(process.env.AI_PROVIDER_ONLY&&!name.startsWith('AI provider selection'))return;try{await fn();results.push({name,passed:true});console.log(`PASS ${name}`);}catch(e){results.push({name,passed:false,error:e.message});throw e;}}
+async function check(name,fn){if(process.env.AI_PROVIDER_ONLY&&!name.startsWith('AI provider selection'))return;if(process.env.UI_CHECK_PREFIX&&!name.startsWith(process.env.UI_CHECK_PREFIX))return;try{await fn();results.push({name,passed:true});console.log(`PASS ${name}`);}catch(e){results.push({name,passed:false,error:e.message});throw e;}}
 const nav=name=>page.locator('nav').getByRole('button',{name,exact:true}).click();
 const count=action=>page.evaluate(action=>window.__uiTest.calls.filter(c=>c.action===action).length,action);
 const last=action=>page.evaluate(action=>window.__uiTest.calls.filter(c=>c.action===action).at(-1),action);
@@ -202,7 +202,7 @@ try{
       assert.equal(await page.evaluate(()=>window.__uiTest.products[0].name),'Reviewed screen');
     });
     await check('Mac automatic backup controls and committed-save warnings remain visible without blocking inventory',async()=>{
-      await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('heading',{name:'Automatic backups',exact:true}).waitFor();await page.getByRole('button',{name:'Back up now',exact:true}).click();await page.getByText('latest.db',{exact:false}).waitFor();await page.getByRole('button',{name:'Add USB / backup folder',exact:true}).click();await page.getByText('/Volumes/USB',{exact:false}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
+      await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('heading',{name:'Automatic backups',exact:true}).waitFor();await page.getByRole('button',{name:'Back up now',exact:true}).click();await page.getByText('latest.db',{exact:false}).waitFor();await page.getByRole('button',{name:'Export copy to folder',exact:true}).click();await page.getByText('/Volumes/USB',{exact:false}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
       await page.evaluate(()=>{window.__uiTest.backupWarning='Inventory is saved, but its automatic backup could not be created.';window.dispatchEvent(new Event('inventory-data-safety'));});await page.getByText('Inventory is saved, but its automatic backup could not be created.',{exact:true}).waitFor();await nav('Stock Entry');await page.getByRole('button',{name:'Save Stock Entry',exact:true}).waitFor();await page.evaluate(()=>{window.__uiTest.backupWarning='';window.__uiTest.recoveryPending=true;window.dispatchEvent(new Event('inventory-data-safety'));});await page.getByText('Earlier backups were found, but the live database was missing.',{exact:false}).waitFor();await page.evaluate(()=>{window.__uiTest.recoveryPending=false;window.dispatchEvent(new Event('inventory-data-safety'));});
     });
 
@@ -251,7 +251,7 @@ try{
     await page.getByRole('button',{name:'Close',exact:true}).click();
   });
   await check('all workspace pages and Settings have dark surfaces and readable table headers',async()=>{
-    await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+    await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>{window.__uiTest.preferences.theme='dark';sessionStorage.setItem('mac-preferences',JSON.stringify(window.__uiTest.preferences));window.dispatchEvent(new CustomEvent('inventory-theme',{detail:'dark'}));document.documentElement.dataset.theme='dark';});
     for(const name of ['Dashboard','Products','Out of Stock','Stock Entry','Stock Out','Search','Reports','AI Assistant']){await nav(name);const headers=await page.locator('th:visible').evaluateAll(els=>els.map(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color})));for(const c of headers){assert.equal(c.bg,'rgb(38, 55, 44)');assert.equal(c.fg,'rgb(226, 235, 229)');}await page.screenshot({path:`tmp/ui/dark-${name.toLowerCase().replaceAll(' ','-')}.png`,fullPage:true});}
     if(process.env.MAC_UI_TEST){await page.getByRole('button',{name:'Settings',exact:true}).click();assert.equal(await page.getByRole('dialog').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(30, 41, 35)');await page.screenshot({path:'tmp/ui/dark-settings.png',fullPage:true});await page.getByRole('button',{name:'Close',exact:true}).click();}
   });
