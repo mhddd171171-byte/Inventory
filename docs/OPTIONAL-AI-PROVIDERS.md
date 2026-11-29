@@ -30,6 +30,21 @@ Local native tests cover the existing read-only conversation engine, English/Ara
 
 Live authenticated OpenAI chat/voice, Arabic/English microphones and speakers on a physical Mac, and the customer's own account credits remain untested until a funded key is entered locally. Native Intel Mac packaging and installed launch evidence must be reported separately. Do not label this release fully verified for customer deployment until those checks pass.
 
+### Candidate verification, 2026-11-29
+
+Runtime source: `6d6e4170326e27cb53a1a0585bdcc1dbab42bfcc`.
+Native Intel Mac build: https://github.com/mhddd171171-byte/Inventory/actions/runs/46292735096 (successful).
+
+- Windows native backend: 83 passed, 2 optional hardware/model tests ignored.
+- Intel Mac native backend: 83 passed, 5 optional tests ignored in the default run; the two credential-storage tests were then explicitly run in an isolated unlocked keychain and passed.
+- Frontend unit tests: 33 passed on Windows and Mac.
+- Browser integration: 31 checks passed on Windows with a simulated IPC backend, including local voice sequencing, provider selection/restart, masked/cleared key entry, themes and existing business workflows. No real OpenAI key was used.
+- Mounted DMG: signature, Intel executable architecture, 17 bundled model-file checksums and offline voice-worker initialization passed.
+- Installed Intel Mac app: automatic local-AI ready in 18.39 seconds on the runner; normal exit and owned-helper cleanup passed; the existing local fixture database remained byte-identical.
+- A second installed launch with a saved OpenAI provider and no API key remained running without spawning llama-server or the local voice worker; provider preference and fixture database were preserved.
+
+The native runner and simulated browser checks do not establish live OpenAI compatibility, real microphone/speaker performance, or behavior on the customer's physical Mac. Those remain acceptance-test requirements. No stock schema/calculation, Gateway or Turso implementation changed relative to full-access 2.1.0. Original installed Windows/full-access and Limited Access editions were not replaced.
+
 Official references consulted on 2026-11-29:
 - https://developers.openai.com/api/docs/guides/structured-outputs
 - https://developers.openai.com/api/docs/models/gpt-6.1-terra
