@@ -11,7 +11,7 @@ const server=spawn(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'-
 let log='';server.stdout.on('data',b=>log+=b);server.stderr.on('data',b=>log+=b);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const results=[],errors=[],external=[];let browser,page;
-async function check(name,fn){try{await fn();results.push({name,passed:true});console.log(`PASS ${name}`);}catch(e){results.push({name,passed:false,error:e.message});throw e;}}
+async function check(name,fn){if(process.env.AI_PROVIDER_ONLY&&!name.startsWith('AI provider selection'))return;try{await fn();results.push({name,passed:true});console.log(`PASS ${name}`);}catch(e){results.push({name,passed:false,error:e.message});throw e;}}
 const nav=name=>page.locator('nav').getByRole('button',{name,exact:true}).click();
 const count=action=>page.evaluate(action=>window.__uiTest.calls.filter(c=>c.action===action).length,action);
 const last=action=>page.evaluate(action=>window.__uiTest.calls.filter(c=>c.action===action).at(-1),action);
@@ -142,7 +142,7 @@ try{
       assert.equal(await page.evaluate(()=>window.__uiTest.products[0].name),'Restored screen');
       await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');
       await dialog.getByRole('button',{name:'Save correction',exact:true}).click();
-      await dialog.getByText('Correction saved. Recovery backup: C:/TestOnly/before-edit.db',{exact:true}).waitFor();
+      await dialog.getByText('Correction saved. Recovery backup preserved: C:/TestOnly/before-edit.db',{exact:true}).waitFor();
       await dialog.getByRole('button',{name:'Close',exact:true}).click();
       await page.getByText('Reviewed screen',{exact:true}).waitFor();assert.equal(await page.getByText('Needs review',{exact:false}).count(),0);
       await page.getByRole('button',{name:'Edit product 900001',exact:true}).click();
@@ -154,7 +154,7 @@ try{
       await page.getByRole('button',{name:'Edit stock entry 900001',exact:true}).click();
       await page.getByRole('dialog').getByLabel('Quantity *',{exact:true}).fill('6');await page.getByRole('dialog').getByLabel('Buying Price per Unit (OMR) *',{exact:true}).fill('2.000');
       await page.getByLabel('Edit password *',{exact:true}).fill('1234');await page.screenshot({path:'tmp/ui/edit-stock-password.png',fullPage:true,animations:'disabled'});await page.getByRole('button',{name:'Save correction',exact:true}).click();
-      await page.getByText('Correction saved. Recovery backup: C:/TestOnly/before-edit.db',{exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
+      await page.getByText('Correction saved. Recovery backup preserved: C:/TestOnly/before-edit.db',{exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.evaluate(()=>window.__uiTest.products[0].quantity),6);
       await nav('Stock Out');await page.getByLabel('Customer CR Number *',{exact:true}).fill('77');await outLine(1,'900001','2','4.000');
       await page.getByRole('button',{name:'Save Stock Out',exact:true}).click();await idle();
@@ -162,7 +162,7 @@ try{
       const dialog=page.getByRole('dialog');await dialog.getByLabel('Quantity *',{exact:true}).fill('1');
       await dialog.getByLabel('Selling Price per Unit (OMR) *',{exact:true}).fill('5.000');await dialog.getByLabel('Customer CR Number *',{exact:true}).fill('88');
       await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');await page.screenshot({path:'tmp/ui/edit-stock-out-password.png',fullPage:true,animations:'disabled'});await dialog.getByRole('button',{name:'Save correction',exact:true}).click();
-      await dialog.getByText('Correction saved. Recovery backup: C:/TestOnly/before-edit.db',{exact:true}).waitFor();await dialog.getByRole('button',{name:'Close',exact:true}).click();
+      await dialog.getByText('Correction saved. Recovery backup preserved: C:/TestOnly/before-edit.db',{exact:true}).waitFor();await dialog.getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.evaluate(()=>window.__uiTest.products[0].quantity),5);
       await page.getByRole('button',{name:'Edit Stock Out 88 item 900001',exact:true}).waitFor();
       await nav('Search');await page.getByRole('button',{name:'Edit Stock Out 88 item 900001',exact:true}).waitFor();await page.getByRole('button',{name:'Edit stock entry 900001',exact:true}).waitFor();
@@ -217,7 +217,7 @@ try{
     await nav('Products');await page.getByRole('button',{name:'Add product',exact:true}).click();await page.getByLabel('Item Code *',{exact:true}).fill('777777');await page.getByLabel('Product Name *',{exact:true}).fill('Delete test');await page.getByLabel('Model / Description *',{exact:true}).fill('Disposable test product');await page.getByRole('button',{name:'Save product',exact:true}).click();await idle();
     await page.getByRole('button',{name:'Edit product 777777',exact:true}).click();let dialog=page.getByRole('dialog');const before=await count('delete_record');await dialog.getByRole('button',{name:'Delete record',exact:true}).click();assert.equal(await dialog.getByRole('button',{name:'Confirm delete',exact:true}).isDisabled(),true);await dialog.getByRole('button',{name:'Keep record',exact:true}).click();assert.equal(await count('delete_record'),before);
     await dialog.getByLabel('Product Name *',{exact:true}).fill('');await dialog.getByRole('button',{name:'Delete record',exact:true}).click();await dialog.getByLabel('Edit password *',{exact:true}).fill('wrong');await dialog.getByRole('button',{name:'Confirm delete',exact:true}).click();await dialog.getByText('Incorrect edit password. No records were changed.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__uiTest.products.some(p=>p.item_code==='777777')),true);
-    await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');mkdirSync('tmp/ui',{recursive:true});await page.screenshot({path:'tmp/ui/delete-record-confirmation.png',fullPage:true});await dialog.getByRole('button',{name:'Confirm delete',exact:true}).click();await dialog.getByText('Record deleted. Recovery backup: C:/TestOnly/before-delete.db',{exact:true}).waitFor();assert.equal((await last('delete_record')).payload.confirmed,true);await dialog.getByRole('button',{name:'Close',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Edit product 777777',exact:true}).count(),0);
+    await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');mkdirSync('tmp/ui',{recursive:true});await page.screenshot({path:'tmp/ui/delete-record-confirmation.png',fullPage:true});await dialog.getByRole('button',{name:'Confirm delete',exact:true}).click();await dialog.getByText('Record deleted. Recovery backup preserved: C:/TestOnly/before-delete.db',{exact:true}).waitFor();assert.equal((await last('delete_record')).payload.confirmed,true);await dialog.getByRole('button',{name:'Close',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Edit product 777777',exact:true}).count(),0);
     await entry('777778',2,'1.000','History protection','Test stock');await nav('Products');await page.getByRole('button',{name:'Edit product 777778',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');await dialog.getByRole('button',{name:'Delete record',exact:true}).click();await dialog.getByRole('button',{name:'Confirm delete',exact:true}).click();await dialog.getByText('This product has stock or sales history.',{exact:true}).waitFor();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   });
   await check('per-line personal use and damage disable prices and CR only when all lines are non-sales',async()=>{
