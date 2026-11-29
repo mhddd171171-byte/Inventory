@@ -127,6 +127,24 @@ fn dispatch(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Valu
     if !payload.is_object() { return Err("Invalid request.".into()); }
     let state = app.state::<AppState>();
     match action {
+        "assistant_provider_get" => Ok(state.assistant.lock().map_err(lock_error)?.provider_settings()),
+        "assistant_provider_save" => {
+            let provider=field(&payload,"provider")?;
+            let key=payload["api_key"].as_str().unwrap_or("").trim();
+            let mut assistant=state.assistant.lock().map_err(lock_error)?;
+            assistant.validate_provider(&provider,key)?;
+            if !key.is_empty() {assistant.save_openai_key(key)?;}
+            let mut saved=state.preferences.lock().map_err(lock_error)?;
+            let mut next=saved.clone();next.ai_provider=provider.clone();next.ai_enabled=true;next.ai_pause_reason.clear();
+            next.save(&state.data_dir)?;*saved=next;
+            assistant.select_provider(&provider,true);
+            let status=assistant.status();cache_status(&state,status.clone());Ok(status)
+        },
+        "assistant_realtime_connect" => {
+            let assistant=state.assistant.lock().map_err(lock_error)?;
+            let sdp=assistant.connect_openai_voice(&field(&payload,"sdp")?,payload["language"].as_str().unwrap_or("auto"))?;
+            Ok(json!({"sdp":sdp}))
+        },
         "settings_get" => Ok(serde_json::to_value(state.preferences.lock().map_err(lock_error)?.clone()).map_err(|e|e.to_string())?),
         "settings_theme" => {
             let mut saved = state.preferences.lock().map_err(lock_error)?;
@@ -157,7 +175,7 @@ fn dispatch(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Valu
             }
             let config = resolve_config(&serde_json::to_value(state.preferences.lock().map_err(lock_error)?.clone()).map_err(|e| e.to_string())?, &bundled_directory(&app.path().resource_dir().map_err(|e|e.to_string())?, std::env::current_exe().map_err(|e|e.to_string())?.parent().ok_or("Application directory unavailable")?, "ai"));
             let assistant = starting.as_mut().ok_or("AI startup state unavailable")?;
-            if !assistant.status()["configured"].as_bool().unwrap_or(false) {
+            if assistant.provider()=="local" && !assistant.status()["configured"].as_bool().unwrap_or(false) {
                 assistant.set_configuration(config["server_path"].as_str().unwrap().into(),config["model_path"].as_str().unwrap().into())?;
             }
             assistant.request_start();
@@ -198,6 +216,7 @@ fn dispatch(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Valu
         "voice_start" => {
             if !state.runtime_shutdown.ai_enabled() { return Err("AI and voice are turned off. Enable AI in Settings.".into()); }
             let mut assistant = state.assistant.lock().map_err(lock_error)?;
+            if assistant.provider()=="openai" {return Err("Use the OpenAI voice conversation controls.".into());}
             let result = assistant.start_voice();
             cache_status(&state, assistant.status());
             Ok(result)
@@ -216,6 +235,7 @@ fn dispatch(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Valu
             if !state.runtime_shutdown.ai_enabled() { return Err("AI and voice are turned off.".into()); }
             let language = payload["language"].as_str().unwrap_or("auto");
             let mut assistant = state.assistant.lock().map_err(lock_error)?;
+            if assistant.provider()=="openai" {return Err("Use the OpenAI voice conversation controls.".into());}
             let result = if action == "voice_listen" { assistant.listen_voice(language) } else { assistant.speak_voice(&field(&payload, "text")?, language,payload["input_language"].as_str().unwrap_or("auto")) };
             cache_status(&state, assistant.status());
             result
@@ -275,8 +295,9 @@ pub fn run() {
             assistant.set_performance(config["context_size"].as_u64().unwrap_or(4096) as u32, config["cpu_threads"].as_u64().unwrap_or(4) as u32).map_err(std::io::Error::other)?;
             let configured = assistant.set_configuration(config["server_path"].as_str().unwrap().into(), config["model_path"].as_str().unwrap().into()).is_ok();
             if !preferences.ai_enabled { assistant.restore_paused(&preferences.ai_pause_reason); }
-            else if configured { assistant.request_start(); }
+            else if configured && preferences.ai_provider=="local" { assistant.request_start(); }
             if let Err(error)=assistant.configure_bundled_voice(voice.join("runtime").join(runtime_name("voice-worker")).to_string_lossy().into_owned(), voice.to_string_lossy().into_owned()) { eprintln!("Bundled voice initialization: {error}; resource directory: {}",voice.display()); }
+            if preferences.ai_provider=="openai" {assistant.select_provider("openai",preferences.ai_enabled);}
             let status = assistant.status();
             let runtime_shutdown = assistant.shutdown_handle();
             let voice_shutdown = assistant.voice_shutdown_handle();

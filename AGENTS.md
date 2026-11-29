@@ -6,3 +6,6 @@
 - Preserve previous release tags, installers, business records and recovery backups. Do not rewrite history or delete historical releases as routine cleanup.
 - The Windows and Intel Mac builds have native platform packaging, with shared inventory behavior and SQLite format. Use the appropriate release branch and verify relevant changes on each platform.
 - Documentation-only maintenance must not trigger unnecessary multi-gigabyte installer rebuilds. Use a skip-CI commit for documentation/branch-organization changes when no runtime code changes.
+
+## Optional AI provider copy
+On this separate feature branch the owner authorized optional OpenAI API chat and voice in the full-access Mac edition, while retaining bundled Local AI. Cloud mode must be opt-in with secure customer-owned credentials, app-only scope and the existing validated read-only assistant. Preserve the original full 2.1.0 branch, installers, Limited Access edition and all business data. Never embed or log API keys.

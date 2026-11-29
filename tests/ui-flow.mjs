@@ -21,7 +21,7 @@ async function outLine(index,code,qty,price){await page.getByLabel(`Item Code �
 try{
   for(let i=0;i<100;i++){if(server.exitCode!==null)throw new Error(log);try{if((await fetch(`${base}/tests/ui-fixture.html`)).ok)break;}catch{}if(i===99)throw new Error('Vite startup timed out');await delay(200);}
   browser=await chromium.launch({headless:true,channel:process.env.UI_BROWSER_CHANNEL||'msedge'});
-  page=await browser.newPage({viewport:{width:1380,height:950}});page.on('pageerror',e=>errors.push(e.message));
+  page=await browser.newPage({viewport:{width:1380,height:950}});page.on('dialog',dialog=>dialog.accept());page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{const url=route.request().url();if(!url.startsWith(base)&&!url.startsWith('data:')){external.push(url);return route.abort();}return route.continue();});
   await page.goto(`${base}/tests/ui-fixture.html${process.env.MAC_UI_TEST?'?mac=1':''}`);
   await check('dashboard opens immediately with eight pages and inventory usable during AI startup',async()=>{
@@ -94,7 +94,7 @@ try{
     await page.evaluate(()=>window.__uiTest.voiceQueue=['Bye']);await page.getByRole('button',{name:'Start Conversation',exact:true}).click();await page.getByText('Bye! Talk to you soon.',{exact:true}).waitFor();await page.getByRole('button',{name:'Start Conversation',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__uiTest.voiceActive),false);
   });
   await check('chat reset clears conversation; local backup has no credentials or settings page',async()=>{
-    await page.getByRole('button',{name:'New conversation',exact:true}).click();await page.getByRole('heading',{name:'Your local inventory assistant',exact:true}).waitFor();assert.ok(await count('assistant_new_conversation'));await page.getByRole('button',{name:'Backup & restore',exact:true}).click();await page.getByRole('button',{name:'Create backup',exact:true}).click();await page.getByText('Backup saved to C:/TestOnly/backup.db.',{exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
+    await page.getByRole('button',{name:'New conversation',exact:true}).click();await page.getByRole('heading',{name:'Your inventory assistant',exact:true}).waitFor();assert.ok(await count('assistant_new_conversation'));await page.getByRole('button',{name:'Backup & restore',exact:true}).click();await page.getByRole('button',{name:'Create backup',exact:true}).click();await page.getByText('Backup saved to C:/TestOnly/backup.db.',{exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
   });
   if(process.env.MAC_UI_TEST) {
     await check('Settings import opens a safe database restore screen; cancel and invalid files preserve records',async()=>{
@@ -122,7 +122,7 @@ try{
       await page.getByRole('button',{name:'Import database (.db)',exact:true}).click();
       assert.equal(await page.getByRole('alert').count(),0);
       await page.getByRole('button',{name:'Choose database (.db) to restore',exact:true}).click();
-      await page.getByText('Backup restored. A copy of the previous database was saved to C:/TestOnly/before-restore.db.',{exact:true}).waitFor();
+      await page.getByText('Backup restored. A server recovery backup of the previous database was preserved.',{exact:true}).waitFor();
       await page.getByRole('button',{name:'Close',exact:true}).click();
       await nav('Products');await page.getByText('Restored screen',{exact:true}).waitFor();
       assert.equal(await page.locator('tbody tr').count(),1);
@@ -207,7 +207,7 @@ try{
     });
 
     await check('Mac Settings turns AI off while inventory and reports stay usable; dark appearance persists',async()=>{
-      await page.getByRole('button',{name:'Settings',exact:true}).click();const toggle=page.getByRole('switch',{name:'Enable local AI and voice'});await toggle.uncheck();await page.locator('.topbar').getByText('AI Off',{exact:true}).waitFor();await page.getByLabel('Theme',{exact:true}).selectOption('dark');await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');await page.getByRole('button',{name:'Close',exact:true}).click();await nav('Products');await page.getByRole('heading',{name:'Products',exact:true}).waitFor();await nav('Reports');await page.getByRole('button',{name:'Export PDF',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Export PDF',exact:true}).isEnabled(),true);await page.reload();await page.locator('.topbar').getByText('AI Off',{exact:true}).waitFor();await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');mkdirSync('tmp/ui',{recursive:true});await page.getByRole('button',{name:'Settings',exact:true}).click();assert.equal(await page.getByRole('switch',{name:'Enable local AI and voice'}).isChecked(),false);await page.screenshot({path:'tmp/ui/mac-settings-dark.png',fullPage:true,animations:'disabled'});await page.getByRole('button',{name:'Close',exact:true}).click();
+      await page.getByRole('button',{name:'Settings',exact:true}).click();const toggle=page.getByRole('switch',{name:'Enable AI and voice'});await toggle.uncheck();await page.locator('.topbar').getByText('AI Off',{exact:true}).waitFor();await page.getByLabel('Theme',{exact:true}).selectOption('dark');await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');await page.getByRole('button',{name:'Close',exact:true}).click();await nav('Products');await page.getByRole('heading',{name:'Products',exact:true}).waitFor();await nav('Reports');await page.getByRole('button',{name:'Export PDF',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Export PDF',exact:true}).isEnabled(),true);await page.reload();await page.locator('.topbar').getByText('AI Off',{exact:true}).waitFor();await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');mkdirSync('tmp/ui',{recursive:true});await page.getByRole('button',{name:'Settings',exact:true}).click();assert.equal(await page.getByRole('switch',{name:'Enable AI and voice'}).isChecked(),false);await page.screenshot({path:'tmp/ui/mac-settings-dark.png',fullPage:true,animations:'disabled'});await page.getByRole('button',{name:'Close',exact:true}).click();
     });
     await check('Mac timeout exposes a corner Retry AI button with no repeated start calls',async()=>{
       await page.evaluate(()=>{window.__uiTest.preferences.ai_enabled=false;window.__uiTest.preferences.ai_pause_reason='timed_out';});const retry=page.locator('.topbar').getByRole('button',{name:'Retry AI',exact:true});await retry.waitFor();assert.equal(await count('assistant_set_enabled'),0);await delay(1500);assert.equal(await count('assistant_set_enabled'),0);await retry.click();await page.locator('.topbar').getByText('Starting AI…',{exact:true}).waitFor();assert.equal(await count('assistant_set_enabled'),1);await page.evaluate(()=>window.__uiTest.ready=true);await page.locator('.topbar').getByText('AI Ready',{exact:true}).waitFor();assert.equal(await retry.count(),0);await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByLabel('Theme',{exact:true}).selectOption('light');await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');await page.screenshot({path:'tmp/ui/mac-settings-light.png',fullPage:true,animations:'disabled'});await page.getByRole('button',{name:'Close',exact:true}).click();
@@ -238,6 +238,17 @@ try{
     await dialog.getByLabel('Resolution *',{exact:true}).selectOption('replacement');await dialog.getByLabel('Search replacement by code, name or model',{exact:true}).fill('Return screen');await dialog.getByRole('button',{name:'888881 · Return screen',exact:false}).click();assert.equal(await dialog.getByLabel('Additional payment (OMR) *',{exact:true}).inputValue(),'0.000');await page.screenshot({path:'tmp/ui/damaged-return-replacement-dark.png',fullPage:true});
     await dialog.getByLabel('Resolution *',{exact:true}).selectOption('refund');await dialog.getByLabel('Edit password *',{exact:true}).fill('1234');await page.screenshot({path:'tmp/ui/damaged-return-refund-dark.png',fullPage:true});await dialog.getByRole('button',{name:'Save damaged return',exact:true}).click();await dialog.getByText('Damaged return saved.',{exact:false}).waitFor();assert.equal((await last('damaged_return')).payload.refund_baisa,15000);assert.ok((await last('damaged_return')).payload.return_id);await dialog.getByRole('button',{name:'Close',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__uiTest.lines.find(l=>l.cr_number==='888123').revenue_baisa),30000);
+  });
+  await check('AI provider selection saves securely and survives restart; local option remains available',async()=>{
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByLabel('AI provider',{exact:true}).selectOption('openai');
+    const key=page.getByLabel('OpenAI API key',{exact:true});assert.equal(await key.getAttribute('type'),'password');
+    await key.fill('sk-test-ui-fixture-not-a-real-customer-key');await page.getByRole('button',{name:'Save AI provider',exact:true}).click();
+    await page.getByText('OpenAI connection checked and saved.',{exact:true}).waitFor();assert.equal(await key.inputValue(),'');
+    await page.screenshot({path:'tmp/ui/openai-provider-settings.png',fullPage:true});
+    await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();assert.equal(await page.getByLabel('AI provider',{exact:true}).inputValue(),'openai');
+    await page.getByLabel('AI provider',{exact:true}).selectOption('local');await page.getByRole('button',{name:'Save AI provider',exact:true}).click();await page.getByText('Local AI selected. The bundled model will start in the background.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Close',exact:true}).click();
   });
   await check('all workspace pages and Settings have dark surfaces and readable table headers',async()=>{
     await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>document.documentElement.dataset.theme='dark');

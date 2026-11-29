@@ -1,4 +1,5 @@
 export type AssistantStatus = {
+  provider?: "local" | "openai";
   configured: boolean; running: boolean; ready: boolean;
   state: 'unconfigured' | 'stopped' | 'starting' | 'ready' | 'recovering' | 'failed' | 'disabled' | 'timed_out';
   enabled?: boolean; macos_controls?: boolean; retry_available?: boolean; startup_timeout_seconds?:number;

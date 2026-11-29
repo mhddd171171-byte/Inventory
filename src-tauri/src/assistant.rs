@@ -5,6 +5,8 @@ mod conversation;
 mod search;
 #[path = "assistant_voice.rs"]
 mod voice;
+#[path = "assistant_openai.rs"]
+mod openai;
 use conversation::{Conversation, Plan};
 use reqwest::blocking::Client;
 use serde_json::{json, Value};
@@ -47,6 +49,8 @@ impl RuntimeShutdown {
 }
 
 pub struct Assistant {
+    openai: openai::OpenAi,
+    provider: String,
     client: Client,
     child: Arc<Mutex<Option<Child>>>,
     closing: Arc<AtomicBool>,
@@ -78,6 +82,8 @@ pub struct Assistant {
 impl Assistant {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
+            openai: openai::OpenAi::new()?,
+            provider: "local".into(),
             client: Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
@@ -218,6 +224,13 @@ impl Assistant {
         self.user_disabled.store(false, Ordering::Release);
         self.voice.clear_failure();
         self.failures = 0;
+        if self.provider == "openai" {
+            self.running=false;
+            self.ready=openai::has_key();
+            self.state=if self.ready {"ready"} else {"unconfigured"};
+            self.message=if self.ready {"OpenAI API selected. Internet and API credits are required; availability is checked when you ask."} else {"Add an OpenAI API key in Settings."}.into();
+            return;
+        }
         if !self.running && self.server_path.is_some() {
             self.state = "starting";
             self.retry_at = Instant::now();
@@ -231,15 +244,23 @@ impl Assistant {
     }
     /// Cached status: no network or process waits.
     pub fn status(&self) -> Value {
+        if self.provider=="openai" {
+            let enabled=self.allowed.load(Ordering::Acquire);
+            return json!({"provider":"openai","configured":self.ready,"enabled":enabled,"running":false,"ready":self.ready&&enabled,"state":if enabled {self.state}else{"disabled"},"message":self.message,"voice_configured":self.ready,"voice_ready":self.ready&&enabled,"voice_message":"OpenAI voice requires internet and microphone permission.","voice":{"configured":self.ready,"ready":self.ready&&enabled,"active":false,"message":"OpenAI voice"},"retry_available":false,"macos_controls":true});
+        }
         let v = self.voice.status();
         let disabled=self.manual_retry && !self.allowed.load(Ordering::Acquire);
         let state=if disabled && self.user_disabled.load(Ordering::Acquire) {"disabled"} else {self.state};
         let ready=self.ready && !disabled;
         let running=self.running && !disabled;
-        json!({"configured":self.server_path.is_some(),"running":running,"ready":ready,"state":state,"message":self.message,"enabled":self.allowed.load(Ordering::Acquire),"macos_controls":true,"retry_available":self.manual_retry && matches!(state,"failed"|"timed_out"),"startup_timeout_seconds":self.startup_timeout.as_secs(),"attempts":self.failures,"retry_in_seconds":self.retry_at.saturating_duration_since(Instant::now()).as_secs(),"voice":v,"voice_configured":v["configured"],"voice_ready":v["ready"],"voice_message":v["message"]})
+        json!({"provider":"local","configured":self.server_path.is_some(),"running":running,"ready":ready,"state":state,"message":self.message,"enabled":self.allowed.load(Ordering::Acquire),"macos_controls":true,"retry_available":self.manual_retry && matches!(state,"failed"|"timed_out"),"startup_timeout_seconds":self.startup_timeout.as_secs(),"attempts":self.failures,"retry_in_seconds":self.retry_at.saturating_duration_since(Instant::now()).as_secs(),"voice":v,"voice_configured":v["configured"],"voice_ready":v["ready"],"voice_message":v["message"]})
     }
     /// Background manager tick. Health calls take at most 200ms, once per second.
     pub fn tick(&mut self) -> Value {
+        if self.provider=="openai" {
+            if self.closing.load(Ordering::Acquire) || self.user_disabled.load(Ordering::Acquire) {self.stop();}
+            return self.status();
+        }
         if self.manual_retry && !self.allowed.load(Ordering::Acquire) {
             if self.user_disabled.load(Ordering::Acquire) { self.stop(); }
             return self.status();
@@ -467,6 +488,29 @@ impl Assistant {
     pub fn clear_all_contexts(&mut self) {
         self.contexts.clear();
     }
+    pub fn provider(&self)->&str {&self.provider}
+    pub fn provider_settings(&self)->Value {
+        json!({"provider":self.provider,"key_saved":openai::has_key(),"chat_model":openai::CHAT_MODEL,"voice_model":openai::VOICE_MODEL})
+    }
+    pub fn validate_provider(&self,provider:&str,key:&str)->Result<(),String> {
+        if !["local","openai"].contains(&provider) {return Err("Choose Local AI or OpenAI API.".into());}
+        if provider=="openai" {
+            let existing;
+            let token=if key.is_empty(){existing=openai::key()?;&existing}else{key};
+            self.openai.test_key(token)?;
+        }
+        Ok(())
+    }
+    pub fn save_openai_key(&self,key:&str)->Result<(),String> {openai::save_key(key)}
+    pub fn select_provider(&mut self,provider:&str,enabled:bool) {
+        self.stop();self.contexts.clear();self.provider=provider.into();
+        self.started_at=None;self.healthy_since=None;self.next_probe=Instant::now();
+        if enabled {self.request_start();}
+    }
+    pub fn connect_openai_voice(&self,sdp:&str,language:&str)->Result<String,String> {
+        if self.provider!="openai" || !self.allowed.load(Ordering::Acquire) {return Err("Enable OpenAI API in Settings first.".into());}
+        self.openai.connect_voice(&openai::key()?,sdp,language)
+    }
     pub fn configure_bundled_voice(
         &mut self,
         executable: String,
@@ -488,6 +532,7 @@ impl Assistant {
     }
     /// Caller supplies a fresh approved read-only business snapshot. No database write API exists here.
     fn infer(&mut self,messages:Value,schema:Value,thinking:bool)->Result<String,String> {
+        if self.provider=="openai" {return self.openai.infer(&openai::key()?,messages,schema);}
         let payload = json!({"model":"inventory-intents","temperature":0,"max_tokens":if thinking {850}else{256},"stream":false,"chat_template_kwargs":{"enable_thinking":thinking},"response_format":{"type":"json_object","schema":schema},"messages":messages});
         let response = self
             .client

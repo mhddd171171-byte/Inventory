@@ -39,6 +39,9 @@ try:
     report["bundled_voice_worker_initialized"] = True
     subprocess.run([sys.executable, str(root / "scripts/smoke-macos-online-app.py"), str(app)], check=True)
     report["installed_app_and_local_ai_passed"] = True
+    subprocess.run([sys.executable, str(root / "scripts/smoke-macos-api-selection.py"), str(app)], check=True)
+    report["saved_api_provider_without_local_models_passed"] = True
+    report["live_openai_tested"] = False
     report["passed"] = True
 except Exception as error:
     report["failure"] = type(error).__name__ + ": " + str(error)

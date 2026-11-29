@@ -2,5 +2,5 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Voice Mode uses your microphone for local Arabic and English inventory conversations. Audio stays on this Mac.</string>
+  <string>Voice Mode uses your microphone for Arabic and English inventory conversations. Local AI processes audio on this Mac. If you select OpenAI API, voice audio is sent to OpenAI.</string>
 </dict></plist>

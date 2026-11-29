@@ -1,4 +1,4 @@
-name: Intel Mac online inventory installer
+name: Intel Mac optional AI installer
 on:
   push:
     branches: [feature/shared-online-inventory]
@@ -70,5 +70,6 @@ jobs:
           path: |
             .build/MACOS-ONLINE-PACKAGE.json
             .build/MACOS-ONLINE-APP.json
+            .build/MACOS-API-SELECTION.json
             .build/MACOS-SHA256SUMS.txt
             .build/INSTALLER-PARTS.json

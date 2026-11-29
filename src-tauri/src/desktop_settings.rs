@@ -5,6 +5,7 @@ use std::path::Path;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub ai_provider: String,
     pub ai_enabled: bool,
     pub additional_backup_directory: Option<String>,
     pub ai_pause_reason: String,
@@ -13,7 +14,7 @@ pub struct Preferences {
 }
 impl Default for Preferences {
     fn default() -> Self {
-        Self { additional_backup_directory: None, ai_enabled: true, ai_pause_reason: String::new(), theme: "system".into(), performance_profile: "balanced".into() }
+        Self { ai_provider: "local".into(), additional_backup_directory: None, ai_enabled: true, ai_pause_reason: String::new(), theme: "system".into(), performance_profile: "balanced".into() }
     }
 }
 impl Preferences {
@@ -21,6 +22,7 @@ impl Preferences {
         let mut preferences: Self = std::fs::read(directory.join("settings.json")).ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         if !["system", "light", "dark"].contains(&preferences.theme.as_str()) { preferences.theme = "system".into(); }
+        if !["local", "openai"].contains(&preferences.ai_provider.as_str()) { preferences.ai_provider = "local".into(); }
         preferences
     }
     pub fn save(&self, directory: &Path) -> Result<(), String> {
@@ -56,5 +58,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("settings.json"), br#"{"performance_profile":"low_memory","model_source":"bundled"}"#).unwrap();
         let p = Preferences::load(dir.path()); assert!(p.ai_enabled); assert_eq!(p.theme,"system"); assert_eq!(p.performance_profile,"low_memory");
+        assert_eq!(p.ai_provider,"local");
+    }
+    #[test]
+    fn provider_survives_restart_without_a_plaintext_secret() {
+        let dir=tempfile::tempdir().unwrap();let mut p=Preferences::default();p.ai_provider="openai".into();
+        p.save(dir.path()).unwrap();assert_eq!(Preferences::load(dir.path()).ai_provider,"openai");
+        let saved=std::fs::read_to_string(dir.path().join("settings.json")).unwrap();assert!(!saved.contains("api_key"));
+        p.ai_provider="untrusted".into();p.save(dir.path()).unwrap();assert_eq!(Preferences::load(dir.path()).ai_provider,"local");
     }
 }

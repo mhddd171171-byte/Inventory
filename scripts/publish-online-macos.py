@@ -23,11 +23,13 @@ def api(path, data, method="POST"):
         return json.load(response)
 tag = f"macos-v{version}-build{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
 release = api("releases", {"tag_name": tag, "target_commitish": os.environ["GITHUB_SHA"], "draft": True,
-    "prerelease": True, "name": f"Inventory Manager {version} — Intel Mac online inventory",
-    "body": "Shared Turso/libSQL inventory, equal full access without user profiles, validated .db import/restore, automatic local backups, revision-verified caching and linked warranty CRs with accurate FIFO cost/profit. Connection controls are in Settings; Warranty is inside each product line.\n\n"
-    "Inventory requires an internet connection and a privately configured database key. AI and voice inference remain local, with the same verified offline models/runtimes as 2.0.11 included. No cloud AI API, Python installation, Terminal or model download is required on the customer's computer.\n\n"
-    "Intel macOS 13+. Ad-hoc signed, not Apple-notarized; macOS may require Privacy & Security > Open Anyway. Native tests, mounted DMG/signature/resource checks and an installed launch/local-AI lifecycle smoke test run before publishing. Physical customer hardware/audio and an authenticated Turso operation on Mac have not been tested; live Turso business operations were verified through the Windows client. No database key or customer records are embedded.\n\n"
-    "Download parts are for the distributor. The distributor assembles the single verified DMG and gives only that file to the customer. Stable 2.0.11 installers remain available."})
+    "prerelease": True, "name": f"Inventory Manager {version} — Intel Mac optional AI candidate",
+    "body": "Full-access release candidate based on 2.1.0. Settings now offers bundled Local AI or customer-owned OpenAI API for scoped Arabic/English chat and voice. API keys stay in macOS Keychain; no key is included in this installer. API mode requires internet and credits, and sends questions, recent context, voice audio and approved reply text to OpenAI. Local AI remains bundled and the default.\n\n"
+      "Both providers use the same validated read-only inventory planner and response engine. No cloud database/schema/business logic changes. Limited Access and existing 2.1.0 installers are unchanged.\n\n"
+      "Native backend tests, simulated voice interruption/cleanup tests, mounted DMG/signature/resource checks, Keychain checks and installed local-AI startup checks are performed before publishing. Live authenticated OpenAI conversation/voice quality and physical customer hardware remain UNTESTED: this is a candidate for setup and acceptance testing, not a claim of complete production validation.\n\n"
+      "Intel macOS 13+. Ad-hoc signed, not Apple-notarized; Privacy & Security > Open Anyway may be required. Back up first, quit the old app, drag to Applications and Replace. Database/connection settings remain in the same user-data location.\n\n"
+      "Distributor: assemble the verified parts into one DMG and give only that DMG to the customer. Enter the customer key locally in Settings; do not paste it into a chat or bundle it in an installer."})
+
 upload = urllib.parse.urlsplit(release["upload_url"].split("{", 1)[0])
 assert upload.hostname == "uploads.github.com" and upload.path.startswith(f"/repos/{repo}/")
 def send(name, size, source):
