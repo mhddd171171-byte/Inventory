@@ -1390,3 +1390,9 @@ html[data-theme="dark"] :is(.return-history,.return-original,.edit-search,.repor
 
 /* Warranty belongs to the product line, alongside its other movement choices. */
 .warranty-action { margin-top:6px; justify-self:start; min-height:32px; }
+
+.donor-components-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;padding:12px 0}.donor-components-options label{display:flex;align-items:center;gap:8px}.donor-components-options input{width:auto}.donor-financials{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px}.donor-financials .stat-card{gap:12px}.donor-financials strong{font-size:23px}
+
+html[data-theme="dark"] .donor-status{background:#284832;color:#dcf2df}
+@media(max-width:1100px){.donor-financials{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.donor-financials{grid-template-columns:1fr}}

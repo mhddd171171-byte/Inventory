@@ -7,7 +7,7 @@ use uuid::Uuid;
 use fs2::FileExt;
 use sha2::{Digest,Sha256};
 
-pub const WRITES: &[&str] = &["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty"];
+pub const WRITES: &[&str] = &["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty","donor_create","donor_dispense","test_finish"];
 pub struct Service { store:store::Store, directory:PathBuf, _lock:fs::File }
 impl Service {
  pub fn open(directory:&Path)->Result<Self,String>{

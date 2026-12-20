@@ -61,3 +61,29 @@ it('traces warranty costs to the original CR without counting its paid sale unde
  const replacement={...line('replacement',products[1],'200'),purpose:'replacement' as const,quantity:1,unit_price_baisa:0,revenue_baisa:0,cost_baisa:2000,profit_baisa:-2000,warranty:{original_cr:'100',new_cr:'200',original_line_id:'original'}};
  const data={...snapshot,sale_lines:[original,replacement]};const root=searchSnapshot(data,{...emptySearch,cr:'100'});expect(root.sales.reduce((sum,l)=>sum+(l.profit_baisa??0),0)).toBe(18000);const next=searchSnapshot(data,{...emptySearch,cr:'200'});expect(next.sales.map(l=>l.id)).toEqual(['replacement']);expect(next.sales[0].revenue_baisa).toBe(0);
 });
+
+describe('test and recipient tracking',()=>{
+ const open:SaleLine={...line('open',products[0],'800'),purpose:'test',recipient:'فني أحمد',test_status:'under_test',unit_price_baisa:0,revenue_baisa:0,profit_baisa:-17001};
+ const finished:SaleLine={...open,id:'finished',test_status:'finished',cr_number:'801'};
+ const personal:SaleLine={...open,id:'personal',purpose:'personal',recipient:'Company owner',cr_number:null};
+ const data={...snapshot,sale_lines:[...snapshot.sale_lines,open,finished,personal]};
+ it('English and Arabic aliases find open tests only, without sales or incoming batches',()=>{
+  for(const query of ['test','Under test','تيست','تحت الاختبار','قيد الاختبار']){
+   const r=searchSnapshot(data,{...emptySearch,query});expect(r.issues?.map(l=>l.id)).toEqual(['open']);expect(r.sales).toEqual([]);expect(r.entries).toEqual([]);expect(r.products.map(p=>p.id)).toEqual(['a']);
+  }
+ });
+ it('combines test status, recipient, CR and item filters, and retains finished history',()=>{
+  expect(searchSnapshot(data,{...emptySearch,purpose:'under_test',query:'أحمد',cr:'800',itemCode:'11234'}).issues?.map(l=>l.id)).toEqual(['open']);
+  expect(searchSnapshot(data,{...emptySearch,purpose:'test'}).issues).toHaveLength(2);
+  expect(searchSnapshot(data,{...emptySearch,purpose:'under_test',cr:'801'}).issues).toEqual([]);
+  expect(searchSnapshot(data,{...emptySearch,query:'Company owner'}).products.map(p=>p.id)).toEqual(['a']);
+  expect(searchSnapshot(data,emptySearch).sales).toHaveLength(snapshot.sale_lines.length);
+ });
+ it('exports the same test, quantity, CR and holder without inventing revenue',async()=>{
+  const model=createSearchReportModel(searchSnapshot(data,{...emptySearch,query:'تيست'}));
+  const table=model.tables.find(t=>t.title==='Issued parts and tests')!;
+  expect(table.rows).toHaveLength(1);expect(table.rows[0].slice(3,7)).toEqual(['Under test','2','800','فني أحمد']);
+  expect(model.summary).toContain('Sales revenue: OMR 0.000');
+  const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await renderExcel(model));expect(workbook.worksheets.some(s=>s.name.includes('Issued parts'))).toBe(true);
+ });
+});

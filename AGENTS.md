@@ -9,3 +9,6 @@
 
 ## Optional AI provider copy
 On this separate feature branch the owner authorized optional OpenAI API chat and voice in the full-access Mac edition, while retaining bundled Local AI. Cloud mode must be opt-in with secure customer-owned credentials, app-only scope and the existing validated read-only assistant. Preserve the original full 2.1.0 branch, installers, Limited Access edition and all business data. Never embed or log API keys.
+
+## Full-access donor/test update
+On `feature/donor-devices-and-test-stock`, implement the customer's Test/recipient, external old warranty CR and Donor Devices requirements for review. Keep schema v3 and previous clients compatible; typed extension metadata belongs to the existing online/backup ledger. Donor cost recovery is device-level, without invented component costs or historical invoices. Never seed or reset the live shared database for tests. See `docs/DONOR-DEVICES-AND-TESTS.md` for workflow locations and compatibility limits.

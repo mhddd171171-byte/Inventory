@@ -27,17 +27,18 @@ export default function RecordEditor({target,products,saved,close}:{target:EditT
  const matches=search.trim()?products.filter(p=>matchesProduct(p,search)):[];
  const [code,setCode]=useState(record.item_code),[name,setName]=useState(kind==='product'?record.name:''),[model,setModel]=useState(kind==='product'?record.model_description:'');
  const [quantity,setQuantity]=useState(kind==='product'?'':String(record.quantity));
- const nonSale=kind==='sale'&&['personal','damage'].includes(record.purpose??'sale');
- const protectedSale=kind==='sale'&&(record.purpose==='replacement'||!!record.returns?.length);
+ const nonSale=kind==='sale'&&['personal','damage','test'].includes(record.purpose??'sale');
+ const protectedSale=kind==='sale'&&(record.purpose==='replacement'||record.test_status==='finished'||!!record.returns?.length);
  const originalPrice=kind==='entry'?record.unit_cost_baisa:kind==='sale'?record.unit_price_baisa:null;
  const [price,setPrice]=useState(originalPrice==null?'':(originalPrice/1000).toFixed(3)),[cr,setCr]=useState(kind==='sale'?record.cr_number??'':'');
+ const [recipient,setRecipient]=useState(kind==='sale'?record.recipient??'':'');
  const [date,setDate]=useState(localDate(record.created_at)),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState('');
  async function submit(event:FormEvent){
   event.preventDefault();if(confirmDelete||busy)return;setBusy(true);setError('');setResult('');
   try{
    const changes:Record<string,unknown>={item_code:numericReference(code)};
    if(kind==='product'){changes.name=name.trim();changes.model_description=model.trim();}
-   else{changes.quantity=positiveQuantity(quantity);changes.created_at=new Date(date).toISOString();if(kind==='entry')changes.unit_cost_baisa=toBaisa(price);else{changes.unit_price_baisa=nonSale?0:toBaisa(price);changes.cr_number=nonSale?null:numericReference(cr,'CR Number');}}
+   else{changes.quantity=positiveQuantity(quantity);changes.created_at=new Date(date).toISOString();if(kind==='entry')changes.unit_cost_baisa=toBaisa(price);else{changes.unit_price_baisa=nonSale?0:toBaisa(price);changes.cr_number=nonSale?null:numericReference(cr,'CR Number');if(['personal','test'].includes(record.purpose??'')){changes.recipient=recipient.trim();if(record.purpose==='test')changes.test_cr_number=numericReference(cr,'Test CR');}}}
    const response=await call<{pre_edit_backup:string}>('edit_record',{_online_state:record._online_state,kind,id:record.id,password,changes});
    setPassword('');await saved();setResult(`Correction saved. Recovery backup preserved${response.pre_edit_backup?`: ${response.pre_edit_backup}`:""}`);
   }catch(e){setError(errorMessage(e));}finally{setBusy(false);}
@@ -45,8 +46,8 @@ export default function RecordEditor({target,products,saved,close}:{target:EditT
  if(kind==='sale'&&returnMode)return <DamagedReturnEditor line={record} products={products} pending={returnMode===true?undefined:returnMode} saved={saved} close={close}/>;
  return <Dialog title={kind==='product'?'Edit product':kind==='entry'?'Edit stock entry':'Edit Stock Out'} close={()=>{if(!busy)close();}}><form className="dialog-body" onSubmit={submit}>
   <Notice text={error}/><Notice text={result} kind="success"/>
-  <DataIssues issues={record.data_issues}/>
-  {kind==='sale'&&<section className="return-history"><strong>{record.purpose==='personal'?'Personal use':record.purpose==='damage'?'Damaged stock':record.purpose==='replacement'?'Replacement issued':'Customer sale'} · {record.cr_number?`CR ${record.cr_number}`:'No customer CR'}</strong>{record.returns?.map(r=><div className="return-original" key={r.id}><strong>{r.quantity} damaged · {r.resolution}</strong><p>{r.note}</p><p>{dateTime(r.created_at)} · Refund {money(r.refund_baisa)} · Additional payment {money(r.extra_baisa)}</p>{r.resolution==='pending'&&<button type="button" className="btn" onClick={()=>setReturnMode(r)}>Resolve pending return</button>}</div>)}{record.cr_number&&['sale','replacement'].includes(record.purpose??'sale')&&(record.returned_quantity??0)<record.quantity&&<button type="button" className="btn" onClick={()=>setReturnMode(true)}>Record damaged return</button>}<p className="help-note">Damaged returns preserve the original sale and CR.</p></section>}
+  <DataIssues issues={record.data_issues}/>{kind==='sale'&&['personal','test'].includes(record.purpose??'')&&<><Field label="Received by *"><input required maxLength={200} value={recipient} disabled={busy||protectedSale} onChange={e=>setRecipient(e.target.value)}/></Field>{record.purpose==='test'&&<Field label="Test CR number *"><input required inputMode="numeric" maxLength={30} disabled={busy||protectedSale} value={cr} onChange={e=>setCr(e.target.value)}/></Field>}</>}
+  {kind==='sale'&&<section className="return-history"><strong>{record.purpose==='test'?(record.test_status==='finished'?'Test finished':'Under test'):record.purpose==='personal'?'Personal use':record.purpose==='damage'?'Damaged stock':record.purpose==='replacement'?'Replacement issued':'Customer sale'} · {record.cr_number?`CR ${record.cr_number}`:'No customer CR'}</strong>{record.returns?.map(r=><div className="return-original" key={r.id}><strong>{r.quantity} damaged · {r.resolution}</strong><p>{r.note}</p><p>{dateTime(r.created_at)} · Refund {money(r.refund_baisa)} · Additional payment {money(r.extra_baisa)}</p>{r.resolution==='pending'&&<button type="button" className="btn" onClick={()=>setReturnMode(r)}>Resolve pending return</button>}</div>)}{record.cr_number&&!record.warranty?.external&&['sale','replacement'].includes(record.purpose??'sale')&&(record.returned_quantity??0)<record.quantity&&<button type="button" className="btn" onClick={()=>setReturnMode(true)}>Record damaged return</button>}<p className="help-note">Damaged returns preserve the original sale and CR.</p></section>}
 
   <p>A recovery backup is saved before each correction or deletion. Stock, buying costs, profit and reports are recalculated together.</p>
   {!result&&!confirmDelete&&!protectedSale&&<><section className="edit-search" aria-label="Search inventory inside editor">

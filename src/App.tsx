@@ -1,3 +1,4 @@
+import DonorDevices from "./DonorDevices";
 import RecordEditor, { RecordEditContext, type EditTarget } from './RecordEditor';
 import { useEffect, useState } from 'react';
 import BackupSafety, { DataSafetyNotice } from './BackupSafety';
@@ -12,13 +13,14 @@ import SearchPage from './SearchPage';
 import AssistantPanel, { aiLabel } from './AssistantPanel';
 import SettingsPanel, { applyTheme, type Preferences } from './SettingsPanel';
 
-const navigation:[Page,typeof Package][] = [['Dashboard',LayoutDashboard],['Products',Boxes],['Out of Stock',PackageX],['Stock Entry',ArrowDownLeft],['Stock Out',ArrowUpRight],['Search',Search],['Reports',FileText],['AI Assistant',Sparkles]];
+const navigation:[Page,typeof Package][] = [['Dashboard',LayoutDashboard],['Products',Boxes],['Out of Stock',PackageX],['Stock Entry',ArrowDownLeft],['Stock Out',ArrowUpRight],['Search',Search],['Donor Devices',Boxes],['Reports',FileText],['AI Assistant',Sparkles]];
 const descriptions:Record<Page,string> = {
   Dashboard:'Your products, available stock and monthly sales at a glance.',
   Products:'Find products by Item Code, name or model.',
   'Out of Stock':'Every product with no available units. Receive stock to clear an alert.',
   'Stock Entry':'Receive products and preserve the purchase cost of each batch.',
   'Stock Out':'Record sales, personal use, damaged stock and customer returns.',
+  'Donor Devices':'Purchased devices, usable components and cost recovery.',
   Reports:'Save PDF and Excel reports locally.',
   Search:'Find a CR, item, product model or stock movement, and export matching records.',
   'AI Assistant':'Ask about inventory and sales, in English or Arabic.',
@@ -79,7 +81,8 @@ export default function App() {
         {page === 'Stock Entry' && <StockEntryPage snapshot={snapshot} saved={()=>refresh(true)}/>}
         {page === 'Stock Out' && <StockOutPage snapshot={snapshot} saved={()=>refresh(true)}/>}
         {page === 'Reports' && <ReportsPage editInventory={()=>setPage('Products')} editSales={()=>setPage('Stock Out')}/>}
-        {page === 'Search' && <SearchPage snapshot={snapshot} select={select}/>}
+        {page === 'Search' && <SearchPage snapshot={snapshot} select={select} saved={()=>refresh(true)}/>}
+        {page === 'Donor Devices' && <DonorDevices snapshot={snapshot} saved={()=>refresh(true)}/>}
       </>}
       <section hidden={page !== 'AI Assistant'}><AssistantPanel visible={page === 'AI Assistant'} status={status}/></section>
       <footer className="page-footer"><span>Al Mohtarif Repair Center · Inventory Manager</span><span><Database size={12}/>Shared online database · OMR</span></footer>

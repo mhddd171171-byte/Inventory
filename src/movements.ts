@@ -3,7 +3,7 @@ import type { SaleLine } from './types';
 export function financialLines(lines:SaleLine[]):SaleLine[]{
  const result:SaleLine[]=[];
  for(const l of lines){
-  if(!['personal','damage'].includes(l.purpose??'sale'))result.push(l);
+  if(!['personal','damage','test'].includes(l.purpose??'sale'))result.push(l);
   for(const r of l.returns??[]){
    if(!r.resolved_at)continue;
    const net=r.extra_baisa-r.refund_baisa;

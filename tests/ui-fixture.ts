@@ -1,7 +1,7 @@
 import { financialLines } from '../src/movements';
 // Test-only IPC fixture; never imported by the production entry point.
 import { mockIPC } from '@tauri-apps/api/mocks';
-import type { Product, Snapshot, StockEntry, Sale, SaleLine } from '../src/types';
+import type { Product, Snapshot, StockEntry, Sale, SaleLine, DonorDevice } from '../src/types';
 import { currentMonth } from '../src/utils';
 const state={restoreOutcome:'cancelled',calls:[] as {action:string;payload:any}[],products:[] as Product[],entries:[] as StockEntry[],sales:[] as Sale[],lines:[] as SaleLine[],failNext:'',ready:false,voiceActive:false,voiceQueue:['How many screens do we have?','How many did we sell this month?'],interruptNext:null as {text:string;language:string}|null,savedPdfs:[] as number[][],savedExcels:[] as number[][]};
 const macosControls=new URLSearchParams(location.search).has('mac');
@@ -10,8 +10,10 @@ Object.assign(state,{preferences,macosControls});
 Object.assign(window,{isTauri:true,__uiTest:state});
 const backupState={latest_backup:null as string|null,additional_directory:null as string|null};
 const now=()=>new Date().toISOString();
+const donors:DonorDevice[]=[];
 const sum=(rows:any[],key:string)=>rows.reduce((n,r)=>n+(r[key]??0),0);
 function snapshot(month=currentMonth()):Snapshot {
+  for(const d of donors){const issued=d.components.filter(c=>c.transaction);const revenue=issued.reduce((s,c)=>s+c.transaction!.selling_price_baisa,0);d.summary={revenue_baisa:revenue,unrecovered_cost_baisa:Math.max(d.purchase_cost_baisa-revenue,0),profit_loss_baisa:revenue-d.purchase_cost_baisa,sold_components:issued.filter(c=>c.status==='sold').length,used_components:issued.filter(c=>c.status==='used').length,remaining_components:d.components.length-issued.length};d.status=d.summary.remaining_components?'active':'completed';}
   for(const p of state.products){const entries=state.entries.filter(e=>e.product_id===p.id);p.quantity=sum(entries,'remaining_quantity');p.inventory_value_baisa=entries.reduce((n,e)=>n+e.remaining_quantity*(e.unit_cost_baisa??0),0);p.stock_status=p.quantity===0?'out':p.quantity===1?'critical':p.quantity===2?'low':'normal';}
   const monthly=financialLines(state.lines).filter(l=>l.created_at.startsWith(month));
   return structuredClone({month,products:state.products,entries:state.entries,sales:state.sales,sale_lines:state.lines,monthly_sales_lines:monthly,monthly_summary:state.products.map(p=>{const lines=monthly.filter(l=>l.product_id===p.id);return {product_id:p.id,item_code:p.item_code,product_name:p.name,quantity_sold:sum(lines,'quantity'),quantity_remaining:p.quantity,cost_baisa:sum(lines,'cost_baisa'),revenue_baisa:sum(lines,'revenue_baisa'),profit_baisa:sum(lines,'profit_baisa')};}),low_stock:state.products.filter(p=>p.quantity<=2),summary:{total_products:state.products.length,total_units:sum(state.products,'quantity'),inventory_value_baisa:sum(state.products,'inventory_value_baisa'),known_inventory_value_baisa:sum(state.products,'inventory_value_baisa'),unknown_cost_units:0,monthly_units_sold:sum(monthly.filter(l=>(l.purpose??'sale')==='sale'),'quantity'),monthly_sales_baisa:sum(monthly,'revenue_baisa'),known_monthly_sales_baisa:sum(monthly,'revenue_baisa'),monthly_cost_baisa:sum(monthly,'cost_baisa'),monthly_profit_baisa:sum(monthly,'profit_baisa'),unknown_sales_lines:0}});
@@ -21,7 +23,20 @@ mockIPC(async(command,args)=>{
   if(command!=='api')throw new Error(`Unexpected command ${command}`);
   const {action,payload}=args as {action:string;payload:any};state.calls.push({action,payload:structuredClone(payload)});
   if(state.failNext===action){state.failNext='';throw new Error('Deliberate test backend rejection');}
-  if(action==='snapshot')return snapshot(payload.month);
+  if(action==='snapshot')return {...snapshot(payload.month),donor_devices:structuredClone(donors)};
+  if(action==='donor_create'){
+    const id=crypto.randomUUID();donors.push({...payload,id,created_at:now(),status:'active',components:payload.components.map((c:any)=>({...c,id:crypto.randomUUID(),status:'available'})),summary:{revenue_baisa:0,unrecovered_cost_baisa:payload.purchase_cost_baisa,profit_loss_baisa:-payload.purchase_cost_baisa,sold_components:0,used_components:0,remaining_components:payload.components.length}});return {id,saved:true};
+  }
+  if(action==='donor_dispense'){
+    const d=donors.find(d=>d.id===payload.device_id),c=d?.components.find(c=>c.id===payload.component_id);if(!c||c.status!=='available')throw new Error('Already issued.');c.status=payload.status;c.transaction=structuredClone(payload);snapshot();return {saved:true};
+  }
+  if(action==='test_finish'){
+    if(payload.password!=='1234')throw new Error('Incorrect edit password.');const l=state.lines.find(l=>l.id===payload.line_id)!;l.test_status='finished';l.test_completion={note:payload.note,created_at:now()};return {saved:true};
+  }
+  if(action==='warranty'&&payload.external_original){
+    if(payload.password!=='1234')throw new Error('Incorrect edit password.');const p=state.products.find(p=>p.item_code===payload.replacement_item_code)!;let left=payload.quantity,cost=0;for(const e of state.entries.filter(e=>e.product_id===p.id)){const take=Math.min(left,e.remaining_quantity);left-=take;e.remaining_quantity-=take;cost+=take*(e.unit_cost_baisa??0);if(!left)break;}
+    state.lines.push({id:crypto.randomUUID(),sale_id:crypto.randomUUID(),product_id:p.id,item_code:p.item_code,product_name:p.name,model_description:p.model_description,purpose:'replacement',cr_number:payload.new_cr_number,quantity:payload.quantity,unit_price_baisa:0,revenue_baisa:0,cost_baisa:cost,profit_baisa:-cost,created_at:now(),warranty:{original_cr:payload.original_cr_number,new_cr:payload.new_cr_number,external:true}});snapshot();return {saved:true};
+  }
   if(action==='status')return {ready:true,schema_version:2};
   if(action==='assistant_status')return {provider:preferences.ai_provider||'local',configured:true,enabled:preferences.ai_enabled,macos_controls:macosControls,retry_available:!preferences.ai_enabled&&['failed','timed_out'].includes(preferences.ai_pause_reason),startup_timeout_seconds:1200,running:preferences.ai_enabled,ready:state.ready&&preferences.ai_enabled,state:preferences.ai_enabled?(state.ready?'ready':'starting'):(preferences.ai_pause_reason==='manual'?'disabled':preferences.ai_pause_reason),message:preferences.ai_enabled?'Starting local AI':'AI is off. Inventory remains available.',voice_configured:true,voice_ready:state.voiceActive,voice:{configured:true,ready:state.voiceActive,active:state.voiceActive,message:'Voice ready'}};
   if(action==='data_safety_status'||action==='backup_now'||action==='backup_choose_folder'){if(action==='backup_now')backupState.latest_backup='/Users/customer/Inventory Manager Backups/latest.db';if(action==='backup_choose_folder')backupState.additional_directory='/Volumes/USB';return {enabled:true,version:'2.0.8',directory:'/Users/customer/Inventory Manager Backups',...backupState,backup_count:0,warning:(state as any).backupWarning||'',recovery_pending:(state as any).recoveryPending||false,database_was_missing:false};}
@@ -45,6 +60,7 @@ mockIPC(async(command,args)=>{
   if(action==='stock_out'){
     const saleId=crypto.randomUUID(),saleLines:SaleLine[]=[];
     for(const line of payload.lines){const p=state.products.find(p=>p.item_code===line.item_code);if(!p||p.quantity<line.quantity)throw new Error('Insufficient stock.');let remaining=line.quantity,cost=0;for(const e of state.entries.filter(e=>e.product_id===p.id)){const take=Math.min(remaining,e.remaining_quantity);e.remaining_quantity-=take;remaining-=take;cost+=take*(e.unit_cost_baisa??0);if(!remaining)break;}const revenue=line.quantity*line.unit_price_baisa;saleLines.push({...line,id:crypto.randomUUID(),sale_id:saleId,product_id:p.id,product_name:p.name,model_description:p.model_description,cr_number:payload.cr_number,cost_baisa:cost,revenue_baisa:revenue,profit_baisa:revenue-cost,created_at:now()});}
+    for(let i=0;i<saleLines.length;i++){const l=saleLines[i],source=payload.lines[i];if(l.purpose==='test'){l.cr_number=source.test_cr_number;l.test_status='under_test';}else if(['personal','damage'].includes(l.purpose??'')){l.cr_number=null;}}
     const sale={id:saleId,cr_number:payload.cr_number,created_at:now(),total_quantity:sum(saleLines,'quantity'),revenue_baisa:sum(saleLines,'revenue_baisa'),cost_baisa:sum(saleLines,'cost_baisa'),profit_baisa:sum(saleLines,'profit_baisa')};state.sales.unshift(sale);state.lines.unshift(...saleLines);snapshot();return sale;
   }
   if(action==='damaged_return'){

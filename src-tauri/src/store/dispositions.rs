@@ -21,7 +21,7 @@ pub(super) fn migrate_v2(conn:&mut Connection)->Result<(),String>{
 
 fn purpose(line:&Value)->Result<String,String>{
  let p=optional_text(line,"purpose",20)?;let p=if p.is_empty(){"sale"}else{&p};
- if !["sale","personal","damage"].contains(&p){return Err("Choose sale, personal use or damage for this line.".into());}Ok(p.into())
+ if !["sale","personal","damage","test"].contains(&p){return Err("Choose sale, personal use, damage or test for this line.".into());}Ok(p.into())
 }
 
 // The caller owns the immediate transaction. A replacement and its return
@@ -49,11 +49,27 @@ impl Store{
  pub(super) fn stock_out(&mut self,payload:&Value)->Result<Value,String>{
   let lines=payload["lines"].as_array().filter(|l|!l.is_empty()&&l.len()<=100).ok_or("Add between 1 and 100 product lines.")?;
   let mut requested=Vec::new();let mut unique=HashSet::new();let mut has_sale=false;
-  for l in lines{let code=numeric_reference(l,"item_code")?;if !unique.insert(code.clone()){return Err("Each product may appear once per Stock Out; combine its quantity into one line.".into());}let p=purpose(l)?;let price=if p=="sale"{has_sale=true;integer(l,"unit_price_baisa",0,MAX_PRICE)?}else{if l.get("unit_price_baisa").is_some_and(|v|!v.is_null()&&v.as_i64()!=Some(0)){return Err("Personal use and damage cannot have a selling price.".into());}0};requested.push((code,integer(l,"quantity",1,MAX_QUANTITY)?,price,p));}
+  for l in lines{let code=numeric_reference(l,"item_code")?;if !unique.insert(code.clone()){return Err("Each product may appear once per Stock Out; combine its quantity into one line.".into());}let p=purpose(l)?;let price=if p=="sale"{has_sale=true;integer(l,"unit_price_baisa",0,MAX_PRICE)?}else{if l.get("unit_price_baisa").is_some_and(|v|!v.is_null()&&v.as_i64()!=Some(0)){return Err("Personal use and damage cannot have a selling price.".into());}0};requested.push((code,integer(l,"quantity",1,MAX_QUANTITY)?,price,if p=="test"{"personal".into()}else{p}));}
   let cr=if has_sale{Some(numeric_reference(payload,"cr_number")?)}else{if !optional_text(payload,"cr_number",30)?.is_empty(){return Err("A non-sale Stock Out must not have a customer CR.".into());}None};
-  let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;let result=append(&tx,cr.as_deref(),&requested,&now())?;validate_database(&tx)?;tx.commit().map_err(db_error)?;Ok(result)
+  let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;let result=append(&tx,cr.as_deref(),&requested,&now())?;devices::record_issues(&tx,lines,result["line_ids"].as_array().unwrap())?;validate_database(&tx)?;tx.commit().map_err(db_error)?;Ok(result)
  }
  pub(super) fn warranty(&mut self,payload:&Value)->Result<Value,String>{
+  if payload["external_original"]==true {
+   corrections::authorize(payload)?;
+   let old=numeric_reference(payload,"original_cr_number")?;let new=numeric_reference(payload,"new_cr_number")?;
+   if old==new{return Err("Enter a new CR different from the original CR.".into());}
+   let note=required_text(payload,"note",2000)?;let code=numeric_reference(payload,"replacement_item_code")?;let qty=integer(payload,"quantity",1,MAX_QUANTITY)?;
+   if payload["resolution"]!="replacement"||payload["refund_baisa"]!=0||payload["extra_baisa"]!=0{return Err("Warranty is a zero-price replacement without payments.".into());}
+   let recovery=self.path.with_file_name(format!("before-external-warranty-{}.db",Uuid::new_v4()));self.backup(&recovery)?;
+   let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
+   let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM sales WHERE cr_number=?1)",[&old],|r|r.get(0)).map_err(db_error)?;
+   if exists{return Err("This CR exists in the system. Select its eligible original sale.".into());}
+   let product:String=tx.query_row("SELECT id FROM products WHERE item_code=?1",[&code],|r|r.get(0)).map_err(|_|"Replacement item not found.")?;
+   if allocation_cost(&allocate_fifo(&tx,&product,qty)?)?.is_none(){return Err("Enter the actual buying cost before issuing warranty stock.".into());}
+   let result=append(&tx,None,&[(code,qty,0,"damage".into())],&now())?;
+   devices::external_warranty(&tx,result["line_ids"][0].as_str().unwrap(),&old,&new,&note)?;validate_database(&tx)?;tx.commit().map_err(db_error)?;
+   return Ok(json!({"saved":true,"external_original":true,"pre_edit_backup":recovery.to_string_lossy(),"id":result["id"]}));
+  }
   if payload["resolution"]!="replacement" || payload["refund_baisa"]!=0 || payload["extra_baisa"]!=0 || payload["return_id"].as_str().is_some_and(|s|!s.is_empty()){return Err("Warranty requires a new zero-price replacement without payments.".into());}
   self.return_operation(payload,true)
  }
@@ -132,13 +148,13 @@ pub(super) fn annotate(conn:&Connection,lines:&mut [Value])->Result<(),String>{
   }
   if let Some(w)=warranties.iter().find(|w|w["replacement_line_id"]==line["id"]){line["warranty"]=w.clone();}
  }
- for line in lines{line["purpose"]=details.iter().find(|d|d["id"]==line["id"]).map(|d|d["purpose"].clone()).unwrap_or(json!("sale"));if line["purpose"]=="personal"||line["purpose"]=="damage"{line["cr_number"]=Value::Null;}let rs:Vec<Value>=returns.iter().filter(|r|r["line_id"]==line["id"]).cloned().collect();line["returned_quantity"]=json!(sum_field(&rs,"quantity")?);line["returns"]=json!(rs);}
- Ok(())
+ for line in lines.iter_mut(){line["purpose"]=details.iter().find(|d|d["id"]==line["id"]).map(|d|d["purpose"].clone()).unwrap_or(json!("sale"));if line["purpose"]=="personal"||line["purpose"]=="damage"{line["cr_number"]=Value::Null;}let rs:Vec<Value>=returns.iter().filter(|r|r["line_id"]==line["id"]).cloned().collect();line["returned_quantity"]=json!(sum_field(&rs,"quantity")?);line["returns"]=json!(rs);}
+ devices::annotate(conn,lines)?;Ok(())
 }
 
 pub(super) fn report_lines(lines:&[Value])->(Vec<Value>,Vec<Value>){
  let mut sales=Vec::new();let mut other=Vec::new();
- for l in lines{if l["purpose"]=="personal"||l["purpose"]=="damage"{other.push(l.clone());}else{sales.push(l.clone());}
+ for l in lines{if l["purpose"]=="personal"||l["purpose"]=="damage"||l["purpose"]=="test"{other.push(l.clone());}else{sales.push(l.clone());}
   if let Some(rs)=l["returns"].as_array(){for r in rs{if r["resolved_at"].is_null(){continue;}let mut event=l.clone();let net=r["extra_baisa"].as_i64().unwrap()-r["refund_baisa"].as_i64().unwrap();event["id"]=json!(format!("return:{}",r["id"].as_str().unwrap()));event["purpose"]=json!("return_settlement");event["created_at"]=r["resolved_at"].clone();event["quantity"]=json!(0);event["unit_price_baisa"]=Value::Null;event["revenue_baisa"]=json!(net);event["cost_baisa"]=json!(0);event["profit_baisa"]=json!(net);event["returns"]=json!([]);for field in ["warranty","warranties","warranty_cost_baisa","adjusted_profit_baisa"]{event.as_object_mut().unwrap().remove(field);}event["product_name"]=json!(format!("{} — {} settlement ({} returned)",l["product_name"].as_str().unwrap_or("Item"),r["resolution"].as_str().unwrap(),r["quantity"]));sales.push(event);}}
  }(sales,other)
 }

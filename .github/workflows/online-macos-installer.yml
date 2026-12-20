@@ -1,4 +1,4 @@
-name: Intel Mac optional AI installer
+name: Intel Mac full-access installer
 on:
   push:
     branches: [feature/shared-online-inventory]

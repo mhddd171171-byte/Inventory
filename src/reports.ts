@@ -23,7 +23,7 @@ export interface ReportFonts { regular: string; bold: string }
 export const reportTitles: Record<ReportType, string> = {
   monthly_sales: 'Monthly Sales Report', current_inventory: 'Current Inventory Report', monthly_inventory_summary: 'Monthly Inventory Summary',
 };
-const movementLabel=(p?:string)=>p==='personal'?'Personal use':p==='damage'?'Damage':p==='replacement'?'Replacement':p==='return_settlement'?'Return settlement':'Sale';
+const movementLabel=(p?:string)=>p==='test'?'Test':p==='personal'?'Personal use':p==='damage'?'Damage':p==='replacement'?'Replacement':p==='return_settlement'?'Return settlement':'Sale';
 const display = (value: unknown) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim() || '—';
 const amount = (value: number | null) => value == null ? 'Unknown' : formatBaisa(value);
 const stamp = (value: string) => {
@@ -51,8 +51,8 @@ export function createReportModel(type: ReportType, snapshot: ReportSnapshot, op
   } else {
     model.summary = [`Units sold: ${summary.monthly_units_sold}`, `Buying cost of sold units: ${money(summary.monthly_cost_baisa)}`, `Sales revenue: ${money(summary.monthly_sales_baisa)}`, `Gross profit: ${money(summary.monthly_profit_baisa)}`];
     if ((snapshot.monthly_other_lines??[]).length) {
-      model.summary.push(`Personal use buying cost: ${money(summary.monthly_personal_cost_baisa??null)}`,`Damage buying cost: ${money(summary.monthly_damage_cost_baisa??null)}`);
-      model.tables.push({title:'Personal use and damaged stock (not sales)',headings:['Date / Time','Item Code','Product','Purpose','Qty','Buying Cost OMR'],widths:[36,30,90,40,20,40],numericColumns:[4,5],moneyColumns:[5],rows:(snapshot.monthly_other_lines??[]).map(l=>[stamp(l.created_at),l.item_code,l.product_name,movementLabel(l.purpose),String(l.quantity),amount(l.cost_baisa)])});
+      model.summary.push(`Personal use buying cost: ${money(summary.monthly_personal_cost_baisa??null)}`,`Damage buying cost: ${money(summary.monthly_damage_cost_baisa??null)}`,`Test buying cost: ${money(summary.monthly_test_cost_baisa??null)}`);
+      model.tables.push({title:'Personal use, damaged stock and tests (not sales)',headings:['Date / Time','Item Code','Product','Purpose / status','Qty','CR','Received by','Buying Cost OMR'],widths:[32,25,60,37,15,25,42,30],numericColumns:[4,7],moneyColumns:[7],rows:(snapshot.monthly_other_lines??[]).map(l=>[stamp(l.created_at),l.item_code,l.product_name,l.purpose==='test'?(l.test_status==='under_test'?'Under test':'Test finished'):movementLabel(l.purpose),String(l.quantity),l.cr_number??'—',l.recipient??'Not recorded',amount(l.cost_baisa)])});
     }
     if(snapshot.monthly_sales_lines.some(l=>l.purpose==='return_settlement'||l.purpose==='replacement'))model.notes.push('Sales revenue is net of refunds and additional payments recorded during this month. Replacements reduce stock and add FIFO cost without counting as another paid sale. Original sales are preserved. Returned defective units stay out of available stock.');
     if (summary.unknown_sales_lines) model.notes.push(`${summary.unknown_sales_lines} migrated sale lines lack historical cost or actual selling price. Unknown amounts are never treated as zero.`);
@@ -82,6 +82,11 @@ export function createSearchReportModel(results:SearchResults, now=new Date()):R
   model.tables.push({title:'Current matching products',headings:['Item Code','Product Name / Model','Available Qty','Purchase Value OMR','Status'],widths:[30,110,35,50,44],numericColumns:[2,3],moneyColumns:[3],rows:results.products.map(p=>[p.item_code,`${p.name}\n${p.model_description}`,String(p.quantity),amount(p.inventory_value_baisa),stockLabel(p.quantity)])});
   if(!f.cr) model.tables.push({title:'Incoming stock batches',headings:['Date / Time','Item Code','Product','Received','Remaining','Buying OMR / unit','Bought For OMR total'],widths:[29,24,74,24,24,38,52],numericColumns:[3,4,5,6],moneyColumns:[5,6],rows:results.entries.map(e=>[stamp(e.created_at),e.item_code,e.product_name,String(e.quantity),String(e.remaining_quantity),amount(e.unit_cost_baisa),batchBuyingTotal(e)==null?'Unknown':formatBaisa(batchBuyingTotal(e)!)])});
   appendWarrantyTables(model,results.sales);
+  if(results.issues?.length || (f.purpose&&f.purpose!=='all')) {
+    model.summary.push(`Issued / test lines: ${results.issues?.length??0}`);
+    model.notes.push('Test and personal-use issues reduce available stock but are not sales. Finishing a test changes its tracking status only; it does not return stock.');
+    model.tables.push({title:'Issued parts and tests',headings:['Date / Time','Item Code','Product','Type / status','Qty','CR','Received by','Buying Cost OMR'],widths:[32,25,60,37,15,25,42,30],numericColumns:[4,7],moneyColumns:[7],rows:(results.issues??[]).map(l=>[stamp(l.created_at),l.item_code,l.product_name,l.purpose==='test'?(l.test_status==='under_test'?'Under test':'Test finished'):movementLabel(l.purpose),String(l.quantity),l.cr_number??'—',l.recipient??'Not recorded',amount(l.cost_baisa)])});
+  }
   return model;
 }
 function appendWarrantyTables(model:ReportModel,lines:SaleLine[]) {

@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn authorize(payload:&Value)->Result<(),String>{
  if payload.get("password").and_then(Value::as_str)!=Some("1234"){return Err("Incorrect edit password. No records were changed.".into());}Ok(())
 }
-fn date(payload:&Value)->Result<String,String>{
+pub(super) fn date(payload:&Value)->Result<String,String>{
  let value=required_text(payload,"created_at",64)?;
  let parsed=chrono::DateTime::parse_from_rfc3339(&value).map_err(|_|"Enter a valid date and time.".to_string())?;
  if !(1..=9999).contains(&chrono::Datelike::year(&parsed)){return Err("Enter a valid year.".into());}
@@ -14,7 +14,7 @@ fn date(payload:&Value)->Result<String,String>{
 impl Store {
  pub(super) fn edit_record(&mut self,payload:&Value)->Result<Value,String>{
   authorize(payload)?;
-  let kind=required_text(payload,"kind",20)?;let id=required_text(payload,"id",100)?;
+  let kind=required_text(payload,"kind",20)?;let id=required_text(payload,"id",100)?;if kind=="sale"&&devices::protected_issue(&self.conn,&id)?{return Err("This completed test or external warranty issue is protected.".into());}
   let changes=payload.get("changes").filter(|v|v.is_object()).ok_or("Correction details are required.")?;
   let before=match kind.as_str(){
    "product"=>self.product(&id)?,
@@ -63,6 +63,7 @@ impl Store {
     if non_sale{tx.execute("UPDATE sales SET created_at=?2 WHERE id=?1",params![before["sale_id"].as_str(),timestamp]).map_err(db_error)?;}else{tx.execute("UPDATE sales SET cr_number=?2,created_at=?3 WHERE id=?1",params![before["sale_id"].as_str(),cr,timestamp]).map_err(db_error)?;}
    },_=>unreachable!()
   }
+  if kind=="sale"{devices::correct_issue(&tx,&id,changes)?;}
   // Purchase corrections can affect later sales. Rebuild allocations in the
   // ledger's original recording order, preserving unknown legacy amounts.
   if kind!="product"{recalculate(&tx)?;}

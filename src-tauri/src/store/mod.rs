@@ -3,6 +3,8 @@ mod corrections;
 mod online;
 pub use online::ONLINE_TABLES;
 mod dispositions;
+mod devices;
+#[cfg(test)] mod devices_tests;
 #[cfg(test)] mod disposition_tests;
 mod deletions;
 #[cfg(test)] mod correction_tests;
@@ -33,7 +35,7 @@ impl Store {
  }
  pub fn execute(&mut self,action:&str,payload:Value)->Result<Value,String>{
   if !payload.is_object(){return Err("Request payload must be an object.".into());}
-  match action{"status"=>Ok(json!({"ready":true,"schema_version":3})),"snapshot"=>self.snapshot(&payload),"save_product"=>{if payload["product"]["id"].as_str().is_some_and(|id|!id.is_empty()){let result=self.edit_record(&json!({"kind":"product","id":payload["product"]["id"],"password":payload["password"],"changes":payload["product"]}))?;let mut product=self.product(payload["product"]["id"].as_str().unwrap())?;product["pre_edit_backup"]=result["pre_edit_backup"].clone();Ok(product)}else{self.save_product(&payload)}},"edit_record"=>self.edit_record(&payload),"delete_record"=>self.delete_record(&payload),"stock_entry"=>self.stock_entry(&payload),"stock_out"=>self.stock_out(&payload),"damaged_return"=>self.damaged_return(&payload),"warranty"=>self.warranty(&payload),_=>Err("Unknown application action.".into())}
+  match action{"status"=>Ok(json!({"ready":true,"schema_version":3})),"snapshot"=>self.snapshot(&payload),"save_product"=>{if payload["product"]["id"].as_str().is_some_and(|id|!id.is_empty()){let result=self.edit_record(&json!({"kind":"product","id":payload["product"]["id"],"password":payload["password"],"changes":payload["product"]}))?;let mut product=self.product(payload["product"]["id"].as_str().unwrap())?;product["pre_edit_backup"]=result["pre_edit_backup"].clone();Ok(product)}else{self.save_product(&payload)}},"edit_record"=>self.edit_record(&payload),"delete_record"=>self.delete_record(&payload),"stock_entry"=>self.stock_entry(&payload),"stock_out"=>self.stock_out(&payload),"damaged_return"=>self.damaged_return(&payload),"warranty"=>self.warranty(&payload),"donor_create"=>self.donor_create(&payload),"donor_dispense"=>self.donor_dispense(&payload),"test_finish"=>self.test_finish(&payload),_=>Err("Unknown application action.".into())}
  }
  /// Read-only business snapshot; a read transaction prevents mixed report/dashboard states.
  pub fn snapshot(&self,payload:&Value)->Result<Value,String>{
@@ -44,11 +46,11 @@ impl Store {
   let monthly_other:Vec<Value>=other_lines.into_iter().filter(|l|l["created_at"].as_str().is_some_and(|d|d.starts_with(&month))).collect();
   let monthly:Vec<Value>=report_lines.iter().filter(|l|l["created_at"].as_str().is_some_and(|date|date.starts_with(&month))).cloned().collect();
   let unknown=sum_field(&products,"unknown_cost_units")?;let known=sum_field(&products,"known_inventory_value_baisa")?;
-  let summary=json!({"total_products":products.len(),"total_units":sum_field(&products,"quantity")?,"inventory_value_baisa":if unknown>0{None}else{Some(known)},"known_inventory_value_baisa":known,"unknown_cost_units":unknown,"monthly_units_sold":sum_field(&monthly.iter().filter(|l|l["purpose"].as_str().unwrap_or("sale")=="sale").cloned().collect::<Vec<_>>(),"quantity")?,"monthly_sales_baisa":nullable_sum(&monthly,"revenue_baisa")?,"known_monthly_sales_baisa":sum_field(&monthly,"revenue_baisa")?,"monthly_cost_baisa":nullable_sum(&monthly,"cost_baisa")?,"monthly_profit_baisa":nullable_sum(&monthly,"profit_baisa")?,"monthly_personal_cost_baisa":nullable_sum(&monthly_other.iter().filter(|l|l["purpose"]=="personal").cloned().collect::<Vec<_>>(),"cost_baisa")?,"monthly_damage_cost_baisa":nullable_sum(&monthly_other.iter().filter(|l|l["purpose"]=="damage").cloned().collect::<Vec<_>>(),"cost_baisa")?,"unknown_sales_lines":monthly.iter().filter(|l|l["cost_baisa"].is_null()||l["revenue_baisa"].is_null()).count()});
+  let summary=json!({"total_products":products.len(),"total_units":sum_field(&products,"quantity")?,"inventory_value_baisa":if unknown>0{None}else{Some(known)},"known_inventory_value_baisa":known,"unknown_cost_units":unknown,"monthly_units_sold":sum_field(&monthly.iter().filter(|l|l["purpose"].as_str().unwrap_or("sale")=="sale").cloned().collect::<Vec<_>>(),"quantity")?,"monthly_sales_baisa":nullable_sum(&monthly,"revenue_baisa")?,"known_monthly_sales_baisa":sum_field(&monthly,"revenue_baisa")?,"monthly_cost_baisa":nullable_sum(&monthly,"cost_baisa")?,"monthly_profit_baisa":nullable_sum(&monthly,"profit_baisa")?,"monthly_personal_cost_baisa":nullable_sum(&monthly_other.iter().filter(|l|l["purpose"]=="personal").cloned().collect::<Vec<_>>(),"cost_baisa")?,"monthly_test_cost_baisa":nullable_sum(&monthly_other.iter().filter(|l|l["purpose"]=="test").cloned().collect::<Vec<_>>(),"cost_baisa")?,"monthly_damage_cost_baisa":nullable_sum(&monthly_other.iter().filter(|l|l["purpose"]=="damage").cloned().collect::<Vec<_>>(),"cost_baisa")?,"unknown_sales_lines":monthly.iter().filter(|l|l["cost_baisa"].is_null()||l["revenue_baisa"].is_null()).count()});
   let low_stock:Vec<Value>=products.iter().filter(|p|p["quantity"].as_i64().unwrap_or(0)<=2).cloned().collect();
   let monthly_summary:Vec<Value>=products.iter().map(|p|{let sold:Vec<Value>=monthly.iter().filter(|l|l["product_id"]==p["id"]).cloned().collect();Ok(json!({"product_id":p["id"],"item_code":p["item_code"],"product_name":p["name"],"quantity_sold":sum_field(&sold.iter().filter(|l|l["purpose"].as_str().unwrap_or("sale")=="sale").cloned().collect::<Vec<_>>(),"quantity")?,"quantity_remaining":p["quantity"],"cost_baisa":nullable_sum(&sold,"cost_baisa")?,"revenue_baisa":nullable_sum(&sold,"revenue_baisa")?,"profit_baisa":nullable_sum(&sold,"profit_baisa")?}))}).collect::<Result<_,String>>()?;
-  let migration:Option<String>=tx.query_row("SELECT value FROM migration_info WHERE key='summary'",[],|r|r.get(0)).optional().map_err(db_error)?;tx.commit().map_err(db_error)?;
-  Ok(json!({"data_quality":data_quality,"month":month,"products":products,"entries":entries,"sales":sales,"sale_lines":lines,"monthly_sales_lines":monthly,"monthly_other_lines":monthly_other,"monthly_summary":monthly_summary,"summary":summary,"low_stock":low_stock,"migration":migration.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(json!({"legacy_products":0,"code_changes":[],"message":""}))}))
+  let donor_devices=devices::snapshot(&tx)?;let migration:Option<String>=tx.query_row("SELECT value FROM migration_info WHERE key='summary'",[],|r|r.get(0)).optional().map_err(db_error)?;tx.commit().map_err(db_error)?;
+  Ok(json!({"donor_devices":donor_devices,"data_quality":data_quality,"month":month,"products":products,"entries":entries,"sales":sales,"sale_lines":lines,"monthly_sales_lines":monthly,"monthly_other_lines":monthly_other,"monthly_summary":monthly_summary,"summary":summary,"low_stock":low_stock,"migration":migration.and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(json!({"legacy_products":0,"code_changes":[],"message":""}))}))
  }
  fn product(&self,id:&str)->Result<Value,String>{self.conn.query_row(&format!("{PRODUCT_SELECT} WHERE p.id=?1"),[id],product_row).map_err(db_error)}
  fn save_product(&mut self,payload:&Value)->Result<Value,String>{
@@ -136,7 +138,7 @@ fn validate_structure(conn:&Connection,schema:&str,expected:i64)->Result<(),Stri
 fn invalid(conn:&Connection,sql:&str)->Result<bool,String>{conn.query_row(sql,[],|r|r.get(0)).map_err(db_error)}
 fn validate_database(conn:&Connection)->Result<(),String>{
  let v=version(conn)?;validate_structure(conn,if v==2{SCHEMA_V2}else{SCHEMA},if v==2{2}else{3})?;
- if v==3{dispositions::validate(conn)?;}
+ if v==3{dispositions::validate(conn)?;devices::validate(conn)?;}
  if invalid(conn,"SELECT EXISTS(SELECT 1 FROM product_balances WHERE quantity<0 OR quantity>1000000)")?{return Err("The database contains invalid stock balances.".into());}
  if invalid(conn,"SELECT EXISTS(SELECT 1 FROM entry_balances WHERE remaining_quantity<0 OR remaining_quantity>quantity)")?{return Err("The database contains invalid FIFO balances.".into());}
  if invalid(conn,"SELECT EXISTS(SELECT 1 FROM fifo_allocations a JOIN sale_lines l ON l.id=a.line_id JOIN stock_entries e ON e.id=a.entry_id WHERE e.product_id!=l.product_id)")?{return Err("The database contains inconsistent FIFO product references.".into());}

@@ -58,7 +58,7 @@ impl Turso {
  pub fn mutate(&self,request:&Value)->Result<Value>{self.mutate_observe(request,None,|_,_|{})}
  pub fn mutate_observe(&self,request:&Value,seed:Option<VerifiedSeed>,mut confirmed:impl FnMut(&Store,&str))->Result<Value>{
   let action=request["action"].as_str().ok_or_else(||rejected("Missing operation.".into()))?;
-  if !["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty"].contains(&action){return Err(rejected("Operation is not permitted.".into()));}
+  if !["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty","donor_create","donor_dispense","test_finish"].contains(&action){return Err(rejected("Operation is not permitted.".into()));}
   let id=request["operation_id"].as_str().ok_or_else(||rejected("Missing operation identifier.".into()))?;Uuid::parse_str(id).map_err(|_|rejected("Invalid operation identifier.".into()))?;
   let fingerprint=format!("{:x}",Sha256::digest(json!({"action":action,"payload":request["payload"],"epoch":request["epoch"],"expected_revision":request["expected_revision"]}).to_string().as_bytes()));
   let (_temp,mut working,before,timestamp)=self.seeded_mirror(seed)?;

@@ -4,7 +4,7 @@ impl Store {
  pub(super) fn delete_record(&mut self,payload:&Value)->Result<Value,String>{
   corrections::authorize(payload)?;
   if payload.get("confirmed").and_then(Value::as_bool)!=Some(true){return Err("Confirm deletion before continuing.".into());}
-  let kind=required_text(payload,"kind",20)?;let id=required_text(payload,"id",100)?;
+  let kind=required_text(payload,"kind",20)?;let id=required_text(payload,"id",100)?;if devices::protected_issue(&self.conn,&id)?{return Err("This completed test or external warranty issue is protected.".into());}
   let before=match kind.as_str(){
    "product"=>self.product(&id)?,
    "entry"=>self.conn.query_row(&format!("{ENTRY_SELECT} WHERE e.id=?1"),[&id],entry_row).map_err(|_|"Stock entry not found.".to_string())?,
