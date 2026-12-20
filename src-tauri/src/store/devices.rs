@@ -34,7 +34,14 @@ fn day(value:&str)->Result<(),String>{
  if parsed.format("%Y-%m-%d").to_string()!=value||!(1..=9999).contains(&chrono::Datelike::year(&parsed)){return Err("Choose a valid purchase date.".into());}Ok(())
 }
 pub(super) fn component_kinds(device_type:&str)->&'static[&'static str]{
- if device_type=="mobile"{&["screen","battery","motherboard","front_camera","rear_camera","charging_port","housing","speakers","other"]}else{&["screen","battery","motherboard","charging_port","housing","speakers","keyboard","ram","ssd","other"]}
+ match device_type {
+  "mobile"|"tablet"=>&["screen","battery","motherboard","front_camera","rear_camera","charging_port","housing","speakers","other"],
+  "laptop"=>&["screen","battery","motherboard","charging_port","housing","speakers","keyboard","ram","ssd","other"],
+  "desktop"=>&["motherboard","cpu","ram","ssd","power_supply","cooling_fan","housing","other"],
+  "all_in_one"=>&["screen","motherboard","cpu","ram","ssd","speakers","webcam","cooling_fan","housing","other"],
+  "other"=>&["other"],
+  _=>&[],
+ }
 }
 pub(super) fn annotate(conn:&Connection,lines:&mut [Value])->Result<(),String>{
  let issues:Vec<Issue>=load(conn,ISSUE)?;let finishes:Vec<Finish>=load(conn,FINISH)?;let warranties:Vec<ExternalWarranty>=load(conn,WARRANTY)?;

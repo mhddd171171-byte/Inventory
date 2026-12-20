@@ -76,3 +76,31 @@ fn edit_device(d:&Value)->Value{let parts:Vec<Value>=d["components"].as_array().
  let(dir,mut s)=setup();let id=catalog(&mut s,"CONCURRENT-1000");let c=device(&s,&id)["components"][1]["id"].clone();let path=dir.path().join("inventory.db");let barrier=std::sync::Arc::new(std::sync::Barrier::new(2));
  let handles:Vec<_>=(0..2).map(|_|{let path=path.clone();let barrier=barrier.clone();let id=id.clone();let c=c.clone();std::thread::spawn(move||{let mut s=Store::open(&path).unwrap();barrier.wait();s.execute("donor_dispense",json!({"format_version":2,"device_id":id,"component_id":c,"status":"test","cr_number":"777","recipient":"Technician","selling_price_baisa":0,"created_at":now()}))})}).collect();let results:Vec<_>=handles.into_iter().map(|h|h.join().unwrap()).collect();assert_eq!(results.iter().filter(|r|r.is_ok()).count(),1);
 }
+
+#[test]
+fn extended_donor_types_preserve_custom_names_and_component_rules() {
+    let (_dir, mut s) = setup();
+    catalog(&mut s, "PHONE-0011");
+    for (t, part) in [("desktop","cpu"), ("all_in_one","webcam"), ("tablet","rear_camera"), ("other","other")] {
+        let mut data = json!({"format_version":2,"device_type":t,"brand":"Example","model":"X",
+            "purchase_cost_baisa":1000,"purchase_date":"2026-01-01","serial_number":format!("{t}-1234"),
+            "components":[{"kind":part,"name":"Part","available":true}]});
+        if t == "other" {
+            assert!(s.execute("donor_create",data.clone()).is_err());
+            data["custom_type"]=json!("طابعة");
+        }
+        let id=s.execute("donor_create",data).unwrap()["id"].as_str().unwrap().to_owned();
+        let d=device(&s,&id);
+        assert_eq!(d["device_type"],t);
+        if t=="other" {
+            assert_eq!(d["custom_type"],"طابعة");
+            let mut edit=edit_device(&d);
+            edit["custom_type"]=json!("Laser printer");
+            s.execute("donor_edit",edit).unwrap();
+            assert_eq!(device(&s,&id)["custom_type"],"Laser printer");
+        }
+        issue_v2(&mut s,&id,0,"sold","456",1200).unwrap();
+        assert_eq!(device(&s,&id)["summary"]["profit_loss_baisa"],200);
+    }
+    assert_eq!(devices::snapshot(&s.conn).unwrap().as_array().unwrap().len(),5);
+}

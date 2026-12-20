@@ -7,7 +7,7 @@ struct Event{id:String,kind:String,cr_number:Option<String>,recipient:Option<Str
 #[derive(Clone,Serialize,Deserialize)] #[serde(deny_unknown_fields)]
 struct Part{id:String,kind:String,name:String,initial_available:bool,events:Vec<Event>}
 #[derive(Clone,Serialize,Deserialize)] #[serde(deny_unknown_fields)]
-struct Record{id:String,device_type:String,brand:String,model:String,purchase_cost_baisa:i64,purchase_date:String,serial_number:String,created_at:String,components:Vec<Part>}
+struct Record{id:String,#[serde(default,skip_serializing_if="Option::is_none")] custom_type:Option<String>,device_type:String,brand:String,model:String,purchase_cost_baisa:i64,purchase_date:String,serial_number:String,created_at:String,components:Vec<Part>}
 struct Replay<'a>{state:&'static str,revenue:i64,last_issue:Option<&'a Event>,pending:Option<&'a Event>}
 pub(super) fn code(serial:&str)->String{let chars:Vec<char>=serial.trim().chars().collect();if chars.len()<4{return String::new();}chars[chars.len()-4..].iter().collect::<String>().to_uppercase()}
 fn replay(c:&Part)->Result<Replay<'_>,String>{
@@ -34,10 +34,10 @@ fn replay(c:&Part)->Result<Replay<'_>,String>{
 }
 fn condition_event(kind:&str,note:&str,test:Option<String>)->Event{Event{id:Uuid::new_v4().to_string(),kind:kind.into(),cr_number:None,recipient:None,amount_baisa:0,created_at:now(),note:note.into(),test_id:test}}
 fn read(conn:&Connection,id:&str)->Result<Record,String>{
- if let Some(d)=load::<Record>(conn,KIND)?.into_iter().find(|d|d.id==id){return Ok(d);}
+ if let Some(d)=records(conn)?.into_iter().find(|d|d.id==id){return Ok(d);}
  let d=load::<Device>(conn,DEVICE)?.into_iter().find(|d|d.id==id).ok_or("Donor device not found.")?;let transactions:Vec<Dispense>=load(conn,DISPENSE)?;
  let parts=d.components.iter().map(|c|Part{id:c.id.clone(),kind:c.kind.clone(),name:c.name.clone(),initial_available:true,events:transactions.iter().find(|t|t.component_id==c.id).map(|t|vec![Event{id:c.id.clone(),kind:t.status.clone(),cr_number:Some(t.cr_number.clone()),recipient:Some(t.recipient.clone()),amount_baisa:t.selling_price_baisa,created_at:t.created_at.clone(),note:String::new(),test_id:None}]).unwrap_or_default()}).collect();
- Ok(Record{id:d.id,device_type:d.device_type,brand:d.brand,model:d.model,purchase_cost_baisa:d.purchase_cost_baisa,purchase_date:d.purchase_date,serial_number:d.serial_number,created_at:d.created_at,components:parts})
+ Ok(Record{id:d.id,custom_type:None,device_type:d.device_type,brand:d.brand,model:d.model,purchase_cost_baisa:d.purchase_cost_baisa,purchase_date:d.purchase_date,serial_number:d.serial_number,created_at:d.created_at,components:parts})
 }
 fn save(conn:&Connection,d:&Record)->Result<(),String>{
  if let Some(old)=load::<Device>(conn,DEVICE)?.into_iter().find(|x|x.id==d.id){
@@ -46,9 +46,9 @@ fn save(conn:&Connection,d:&Record)->Result<(),String>{
   for t in transactions{conn.execute("DELETE FROM legacy_archive WHERE kind=?1 AND record_id=?2",params![DISPENSE,t.component_id]).map_err(db_error)?;}
   conn.execute("DELETE FROM legacy_archive WHERE kind=?1 AND record_id=?2",params![DEVICE,d.id]).map_err(db_error)?;
  }
- conn.execute("INSERT INTO legacy_archive(kind,record_id,record_json) VALUES(?1,?2,?3) ON CONFLICT(kind,record_id) DO UPDATE SET record_json=excluded.record_json",params![KIND,d.id,serde_json::to_string(d).map_err(|_|"Invalid donor device.")?]).map_err(db_error)?;Ok(())
+ conn.execute("INSERT INTO legacy_archive(kind,record_id,record_json) VALUES(?1,?2,?3) ON CONFLICT(kind,record_id) DO UPDATE SET record_json=excluded.record_json",params![ledger(&d.device_type),d.id,serde_json::to_string(d).map_err(|_|"Invalid donor device.")?]).map_err(db_error)?;Ok(())
 }
-pub(super) fn exists(conn:&Connection,id:&str)->Result<bool,String>{conn.query_row("SELECT EXISTS(SELECT 1 FROM legacy_archive WHERE kind=?1 AND record_id=?2)",params![KIND,id],|r|r.get(0)).map_err(db_error)}
+pub(super) fn exists(conn:&Connection,id:&str)->Result<bool,String>{conn.query_row("SELECT EXISTS(SELECT 1 FROM legacy_archive WHERE kind IN (?1,?3) AND record_id=?2)",params![KIND,id,EXTENDED],|r|r.get(0)).map_err(db_error)}
 fn serial(conn:&Connection,value:String,old:Option<&Record>)->Result<String,String>{
  if value.is_empty()&&old.is_some_and(|d|d.serial_number.is_empty()){return Ok(value);}
  if code(&value).chars().count()!=4||!code(&value).chars().all(char::is_alphanumeric){return Err("Enter the actual serial / IMEI, including at least its last four letters or digits. A device ID is not generated.".into());}
@@ -76,14 +76,15 @@ fn parts(p:&Value,device_type:&str,old:Option<&Record>,note:&str)->Result<Vec<Pa
  if old.is_some_and(|d|d.components.iter().any(|c|!seen.contains(&c.id))){return Err("Keep existing components in the device; uncheck an unavailable part instead of deleting its history.".into());}Ok(result)
 }
 pub(super) fn create(store:&mut Store,p:&Value)->Result<Value,String>{
- let device_type=required_text(p,"device_type",20)?;if !["mobile","laptop"].contains(&device_type.as_str()){return Err("Choose Mobile phone or Laptop.".into());}
+ let device_type=required_text(p,"device_type",20)?;if component_kinds(&device_type).is_empty(){return Err("Choose a device type.".into());}
  let tx=store.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;
- let d=Record{id:Uuid::new_v4().to_string(),device_type:device_type.clone(),brand:required_text(p,"brand",100)?,model:required_text(p,"model",200)?,purchase_cost_baisa:integer(p,"purchase_cost_baisa",0,MAX_PRICE)?,purchase_date:required_text(p,"purchase_date",10)?,serial_number:serial(&tx,required_text(p,"serial_number",200)?,None)?,created_at:now(),components:parts(p,&device_type,None,"")?};
+ let d=Record{custom_type:custom_name(p,&device_type)?,id:Uuid::new_v4().to_string(),device_type:device_type.clone(),brand:required_text(p,"brand",100)?,model:required_text(p,"model",200)?,purchase_cost_baisa:integer(p,"purchase_cost_baisa",0,MAX_PRICE)?,purchase_date:required_text(p,"purchase_date",10)?,serial_number:serial(&tx,required_text(p,"serial_number",200)?,None)?,created_at:now(),components:parts(p,&device_type,None,"")?};
  save(&tx,&d)?;super::validate(&tx)?;tx.commit().map_err(db_error)?;Ok(json!({"id":d.id,"device_code":code(&d.serial_number),"saved":true}))
 }
 pub(super) fn edit(store:&mut Store,p:&Value)->Result<Value,String>{
  corrections::authorize(p)?;let id=required_text(p,"device_id",100)?;let note=required_text(p,"note",2000)?;
  let tx=store.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;let before=read(&tx,&id)?;let mut d=before.clone();
+ if d.device_type=="other" {d.custom_type=custom_name(p,&d.device_type)?;}
  d.brand=required_text(p,"brand",100)?;d.model=required_text(p,"model",200)?;d.purchase_cost_baisa=integer(p,"purchase_cost_baisa",0,MAX_PRICE)?;d.purchase_date=required_text(p,"purchase_date",10)?;d.serial_number=serial(&tx,optional_text(p,"serial_number",200)?,Some(&before))?;d.components=parts(p,&d.device_type,Some(&before),&note)?;
  save(&tx,&d)?;put(&tx,"donor_device_edit_v1",&Uuid::new_v4().to_string(),&json!({"device_id":d.id,"before":before,"after":d,"note":note,"created_at":now()}))?;super::validate(&tx)?;tx.commit().map_err(db_error)?;Ok(json!({"saved":true,"id":d.id}))
 }
@@ -103,25 +104,46 @@ pub(super) fn finish(store:&mut Store,p:&Value)->Result<Value,String>{
 }
 pub(super) fn snapshot(conn:&Connection)->Result<Vec<Value>,String>{
  let mut output=Vec::new();
- for d in load::<Record>(conn,KIND)?{
+ for d in records(conn)?{
   let(mut revenue,mut sold,mut used,mut available,mut testing,mut unavailable)=(0,0,0,0,0,0);let mut components=Vec::new();
   for c in &d.components{let r=replay(c)?;revenue=checked_add(revenue,r.revenue)?;match r.state{"sold"=>sold+=1,"used"=>used+=1,"available"=>available+=1,"under_test"=>testing+=1,_=>unavailable+=1};
    let transaction=r.last_issue.map(|e|json!({"device_id":d.id,"component_id":c.id,"status":e.kind,"cr_number":e.cr_number,"recipient":e.recipient,"selling_price_baisa":e.amount_baisa,"created_at":e.created_at}));
    components.push(json!({"id":c.id,"kind":c.kind,"name":c.name,"status":r.state,"transaction":transaction,"history":c.events,"pending_test_id":r.pending.map(|t|&t.id)}));
   }
   let completed=available+testing==0;let completed_at=if completed{d.components.iter().flat_map(|c|c.events.iter()).map(|e|e.created_at.as_str()).max().unwrap_or(&d.created_at)}else{""};
-  output.push(json!({"id":d.id,"device_code":code(&d.serial_number),"record_version":2,"device_type":d.device_type,"brand":d.brand,"model":d.model,"purchase_cost_baisa":d.purchase_cost_baisa,"purchase_date":d.purchase_date,"serial_number":d.serial_number,"created_at":d.created_at,"components":components,"status":if completed{"completed"}else{"active"},"completed_at":if completed{Some(completed_at)}else{None},"summary":{"revenue_baisa":revenue,"unrecovered_cost_baisa":(d.purchase_cost_baisa-revenue).max(0),"profit_loss_baisa":revenue-d.purchase_cost_baisa,"sold_components":sold,"used_components":used,"remaining_components":available+testing,"available_components":available,"under_test_components":testing,"unavailable_components":unavailable}}));
+  output.push(json!({"id":d.id,"device_code":code(&d.serial_number),"record_version":2,"device_type":d.device_type,"custom_type":d.custom_type,"brand":d.brand,"model":d.model,"purchase_cost_baisa":d.purchase_cost_baisa,"purchase_date":d.purchase_date,"serial_number":d.serial_number,"created_at":d.created_at,"components":components,"status":if completed{"completed"}else{"active"},"completed_at":if completed{Some(completed_at)}else{None},"summary":{"revenue_baisa":revenue,"unrecovered_cost_baisa":(d.purchase_cost_baisa-revenue).max(0),"profit_loss_baisa":revenue-d.purchase_cost_baisa,"sold_components":sold,"used_components":used,"remaining_components":available+testing,"available_components":available,"under_test_components":testing,"unavailable_components":unavailable}}));
  }Ok(output)
 }
 pub(super) fn validate(conn:&Connection)->Result<(),String>{
- if invalid(conn,"SELECT EXISTS(SELECT 1 FROM legacy_archive WHERE kind='donor_device_v2' AND record_id IS NOT json_extract(record_json,'$.id'))")?{return Err("Invalid donor device identifier.".into());}
+ if invalid(conn,"SELECT EXISTS(SELECT 1 FROM legacy_archive WHERE kind IN ('donor_device_v2','donor_extended_v1') AND record_id IS NOT json_extract(record_json,'$.id'))")?{return Err("Invalid donor device identifier.".into());}
  let legacy=load::<Device>(conn,DEVICE)?;let mut ids:HashSet<String>=legacy.iter().map(|d|d.id.clone()).collect();let mut part_ids:HashSet<String>=legacy.iter().flat_map(|d|d.components.iter().map(|c|c.id.clone())).collect();let mut event_ids=HashSet::new();
- for d in load::<Record>(conn,KIND)?{
-  if !ids.insert(d.id.clone())||Uuid::parse_str(&d.id).is_err()||!["mobile","laptop"].contains(&d.device_type.as_str())||d.components.is_empty()||d.components.len()>100{return Err("Invalid donor device catalog.".into());}day(&d.purchase_date)?;chrono::DateTime::parse_from_rfc3339(&d.created_at).map_err(|_|"Invalid donor registration date.")?;
+ for d in records(conn)?{
+  if !ids.insert(d.id.clone())||Uuid::parse_str(&d.id).is_err()||component_kinds(&d.device_type).is_empty()||d.components.is_empty()||d.components.len()>100{return Err("Invalid donor device catalog.".into());}day(&d.purchase_date)?;chrono::DateTime::parse_from_rfc3339(&d.created_at).map_err(|_|"Invalid donor registration date.")?;
   let value=json!(d);required_text(&value,"brand",100)?;required_text(&value,"model",200)?;optional_text(&value,"serial_number",200)?;integer(&value,"purchase_cost_baisa",0,MAX_PRICE)?;
   for c in &d.components{
    if !part_ids.insert(c.id.clone())||Uuid::parse_str(&c.id).is_err()||!component_kinds(&d.device_type).contains(&c.kind.as_str()){return Err("Invalid linked donor component.".into());}required_text(&json!(c),"name",200)?;replay(c)?;
    for e in &c.events{if !event_ids.insert(e.id.clone()){return Err("Duplicate donor activity.".into());}let time=chrono::DateTime::parse_from_rfc3339(&e.created_at).map_err(|_|"Invalid donor activity date.")?;if time.with_timezone(&chrono::FixedOffset::east_opt(4*3600).unwrap()).date_naive().to_string()<d.purchase_date{return Err("A component activity cannot precede purchase.".into());}}
   }
  }snapshot(conn)?;Ok(())
+}
+
+// Keep the strict 2.1.3 reader compatible with the original phone/laptop records.
+const EXTENDED: &str = "donor_extended_v1";
+fn ledger(t: &str) -> &'static str {
+    if matches!(t, "mobile" | "laptop") { KIND } else { EXTENDED }
+}
+fn custom_name(p: &Value, t: &str) -> Result<Option<String>, String> {
+    if t == "other" { Ok(Some(required_text(p, "custom_type", 100)?)) } else { Ok(None) }
+}
+fn records(conn: &Connection) -> Result<Vec<Record>, String> {
+    let mut result = Vec::new();
+    for kind in [KIND, EXTENDED] {
+        for d in load::<Record>(conn, kind)? {
+            if ledger(&d.device_type) != kind || custom_name(&json!({"custom_type":d.custom_type}), &d.device_type)? != d.custom_type {
+                return Err("Invalid donor device type or custom name.".into());
+            }
+            result.push(d);
+        }
+    }
+    Ok(result)
 }
