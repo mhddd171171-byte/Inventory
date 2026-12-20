@@ -5,7 +5,7 @@ use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{fs,io::Write,path::{Path,PathBuf},time::Duration};
 use uuid::Uuid;
-const WRITES:&[&str]=&["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty","donor_create","donor_dispense","test_finish"];
+const WRITES:&[&str]=&["save_product","stock_entry","stock_out","edit_record","delete_record","damaged_return","warranty","donor_create","donor_dispense","test_finish","donor_edit","donor_test_finish"];
 #[derive(Clone,Serialize,Deserialize)]
 struct Configuration{url:String,credential_id:String}
 pub struct Gateway{client:Client,config:Option<Configuration>,state:Option<Value>,directory:PathBuf,backups:PathBuf,backup_state:Option<Value>,warning:String,cached_snapshot:Option<(Value,Value,Value)>,last_verified:Option<std::time::Instant>,read_source:String,last_commit:Option<std::time::Instant>,backup_attempt:Option<std::time::Instant>}

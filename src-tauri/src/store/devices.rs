@@ -1,5 +1,8 @@
 //! Typed extension records in the existing online/backup ledger. No schema change.
 use super::*;
+mod v2;
+pub(super) fn edit(store:&mut Store,p:&Value)->Result<Value,String>{v2::edit(store,p)}
+pub(super) fn finish_test(store:&mut Store,p:&Value)->Result<Value,String>{v2::finish(store,p)}
 use serde::{Deserialize,Serialize};
 const DEVICE:&str="donor_device_v1";
 const DISPENSE:&str="donor_component_transaction_v1";
@@ -73,10 +76,15 @@ pub(super) fn snapshot(conn:&Connection)->Result<Value,String>{
   let completed_at=if completed{transactions.iter().filter(|t|t.device_id==d.id).map(|t|t.created_at.as_str()).max()}else{None};
   result.push(json!({"id":d.id,"device_type":d.device_type,"brand":d.brand,"model":d.model,"purchase_cost_baisa":d.purchase_cost_baisa,"purchase_date":d.purchase_date,"serial_number":d.serial_number,"created_at":d.created_at,"components":components,"status":if completed{"completed"}else{"active"},"completed_at":completed_at,"summary":{"revenue_baisa":revenue,"unrecovered_cost_baisa":(d.purchase_cost_baisa-revenue).max(0),"profit_loss_baisa":revenue-d.purchase_cost_baisa,"sold_components":sold,"used_components":used,"remaining_components":remaining}}));
  }
+ result.extend(v2::snapshot(conn)?);
+ for d in &mut result{if d["device_code"].is_null(){d["device_code"]=json!(v2::code(d["serial_number"].as_str().unwrap_or("")));d["record_version"]=json!(1);}}
+ let mut counts=HashMap::new();for d in &result{if let Some(code)=d["device_code"].as_str().filter(|s|!s.is_empty()){*counts.entry(code.to_string()).or_insert(0)+=1;}}
+ for d in &mut result{d["device_code_shared"]=json!(counts.get(d["device_code"].as_str().unwrap_or("")).copied().unwrap_or(0)>1);}
  Ok(json!(result))
 }
 impl Store{
  pub(super) fn donor_create(&mut self,p:&Value)->Result<Value,String>{
+  if p["format_version"]==2{return v2::create(self,p);}
   let device_type=required_text(p,"device_type",20)?;if !["mobile","laptop"].contains(&device_type.as_str()){return Err("Choose Mobile phone or Laptop.".into());}
   let purchase_date=required_text(p,"purchase_date",10)?;day(&purchase_date)?;
   let items=p["components"].as_array().filter(|a|!a.is_empty()&&a.len()<=100).ok_or("Select between 1 and 100 usable components.")?;
@@ -86,6 +94,7 @@ impl Store{
   let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_error)?;put(&tx,DEVICE,&d.id,&d)?;validate(&tx)?;tx.commit().map_err(db_error)?;Ok(json!({"id":d.id,"saved":true}))
  }
  pub(super) fn donor_dispense(&mut self,p:&Value)->Result<Value,String>{
+  if p["format_version"]==2||p["status"]=="test"||v2::exists(&self.conn,p["device_id"].as_str().unwrap_or(""))?{return v2::dispense(self,p);}
   let device_id=required_text(p,"device_id",100)?;let component_id=required_text(p,"component_id",100)?;
   let status=required_text(p,"status",20)?;if !["sold","used"].contains(&status.as_str()){return Err("Choose Sold or Used.".into());}
   let created_at=corrections::date(p)?;
@@ -116,5 +125,5 @@ pub(super) fn validate(conn:&Connection)->Result<(),String>{
  let mut issue_ids=HashSet::new();for i in &issues{if !issue_ids.insert(&i.line_id)||!["personal","test"].contains(&i.purpose.as_str()){return Err("Invalid stock issue record.".into());}required_text(&json!(i),"recipient",200)?;if i.purpose=="test"{numeric_reference(&json!({"cr":i.test_cr}),"cr")?;}let p:Option<String>=conn.query_row("SELECT purpose FROM stock_out_details WHERE line_id=?1",[&i.line_id],|r|r.get(0)).optional().map_err(db_error)?;if p.is_some_and(|p|p!="personal"){return Err("Stock issue metadata conflicts with the original movement.".into());}}
  let mut finished=HashSet::new();for f in finishes{if !finished.insert(f.line_id.clone())||!issues.iter().any(|i|i.line_id==f.line_id&&i.purpose=="test"){return Err("Invalid test completion.".into());}required_text(&json!(f),"note",2000)?;chrono::DateTime::parse_from_rfc3339(&f.created_at).map_err(|_|"Invalid test completion date.")?;}
  for w in ws{numeric_reference(&json!({"cr":w.original_cr}),"cr")?;numeric_reference(&json!({"cr":w.new_cr}),"cr")?;if w.original_cr==w.new_cr{return Err("Old and new warranty CR must differ.".into());}required_text(&json!(w),"note",2000)?;let p:Option<String>=conn.query_row("SELECT purpose FROM stock_out_details WHERE line_id=?1",[&w.line_id],|r|r.get(0)).optional().map_err(db_error)?;if p.is_some_and(|p|p!="damage"){return Err("Invalid external warranty stock issue.".into());}}
- snapshot(conn)?;Ok(())
+ v2::validate(conn)?;snapshot(conn)?;Ok(())
 }
