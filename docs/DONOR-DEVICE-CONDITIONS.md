@@ -31,3 +31,10 @@ Use **2.1.3 on every full-access installation** to view/manage the new-format do
 Backend checks cover serial-derived identity, duplicate full serials and shared suffixes, device/component ownership, unavailable/under-test issue rejection, zero-price test holds, password checks, single-use test resolution, Edit-based test failure and repair, protected sales, legacy history preservation, automatic archive, unchanged schema, backup/online restore and concurrent double-issue rejection. Browser workflows exercise the actual React forms with isolated IPC fixtures; native tests use isolated SQLite stores. Production business records are never seeded, reset or used for destructive test fixtures.
 
 Local AI/OpenAI behavior is inherited. Physical customer hardware, live funded OpenAI/audio quality and live Turso on the customer Mac remain separate acceptance checks.
+
+## 2.1.3 release verification
+
+Both installers use source 5075284551049d58cdf528a10caa44c6c4cb5fa3. Frontend validation passed 36 unit tests and 35 browser workflows.
+
+- Windows x64 SHA-256 d38d8a7a165cb1aa62742460d1efa4f63a0c148918001094ee9df1b6962ff717. Verified the staged release binaries, 38 AI files and 16 voice files. Backend tests passed 95 with two skipped. An isolated debug build read the shared snapshot, exercised the new form without saving, and closed normally. The installer was not run over the existing installation.
+- [Intel Mac build](https://github.com/mhddd171171-byte/Inventory/actions/runs/50652893640) SHA-256 0048ba53e3a799118cc518f65a620fa673a766e853d54b96a03c9b4c9d05d9aa. Backend tests passed 95 with five skipped in the main run. Two Keychain tests passed separately. The installed app preserved the test database, initialized local AI in 20.44 seconds, and closed its helpers. All three distribution parts and the reconstructed DMG matched their checksums.
