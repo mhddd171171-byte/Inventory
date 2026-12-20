@@ -12,3 +12,5 @@ On this separate feature branch the owner authorized optional OpenAI API chat an
 
 ## Full-access donor/test update
 On `feature/donor-devices-and-test-stock`, implement the customer's Test/recipient, external old warranty CR and Donor Devices requirements for review. Keep schema v3 and previous clients compatible; typed extension metadata belongs to the existing online/backup ledger. Donor cost recovery is device-level, without invented component costs or historical invoices. Never seed or reset the live shared database for tests. See `docs/DONOR-DEVICES-AND-TESTS.md` for workflow locations and compatibility limits.
+
+The owner also requested and received a matching Windows full-access 2.1.2 installer from this branch. Preserve its separate versions folder and prior installations; see the Windows validation section in the feature notes.

@@ -35,3 +35,14 @@ Runtime source commit: `96feb6c047baea37e3dc4f2ecea92ae68a773fd5`. [Native build
 The single assembled `Inventory Manager_2.1.2_x64.dmg` is 3,561,573,906 bytes; SHA256 `b8c592d3a55f764083f941280eb2ed3e007d106cb2a4bde8d6bd01c5d2c6da63`. Each distribution part and the assembled file were verified. [Release and distribution parts](https://github.com/mhddd171171-byte/Inventory/releases/tag/macos-v2.1.2-build50559723907-1). The distributor has a single ready-to-copy DMG under the project's versions folder; the customer does not need to assemble parts.
 
 Live Turso connectivity on Mac, the physical customer Mac, customer microphone/speakers and funded OpenAI conversation/voice were not exercised. New business rules were tested with isolated native SQLite stores and online dump/import fixtures; production cloud data was not used as a destructive test fixture.
+
+
+## Matching Windows 2.1.2 installer
+
+The owner subsequently requested the matching Windows full-access installer. It was built from the same runtime source commit `96feb6c047baea37e3dc4f2ecea92ae68a773fd5`, with the same Test, recipient, external warranty, donor devices and Local/OpenAI provider features. No business code changes or Mac rebuild were needed.
+
+Windows packaging includes the native x64 app, Windows llama.cpp/voice executables, all 17 AI/voice model files and the offline WebView2 installer. All 38 AI manifest entries and 16 voice model entries were verified. The Windows resource checksum document was refreshed for the exact packaged documentation bytes; model and runtime executable pins remained unchanged.
+
+The actual release executable was launched from a separate staged package tree. Read-only live database loading, the Test/recipient controls, external warranty control, Under Test search, mobile/laptop component lists and Local/OpenAI settings options passed, with no business-write calls or frontend exceptions. The user's saved AI-off state was respected. The app closed normally; the existing installed executable, legacy local database file and connection configuration retained their original hashes. The setup EXE was not executed to replace the user's current installation during this check. Funded OpenAI/audio quality and a clean-machine installation walkthrough remain untested.
+
+Installer: `Inventory Manager_2.1.2_x64-setup.exe`; 3,694,351,231 bytes. SHA256 `30c0fbeb1b26e35bcc762ade7c3119823e818c9b3b4e2f16d55843d74bc9cc06`. A verified single EXE is in the project's `versions/Inventory Manager 2.1.2 - Windows - Full Access/` folder, with Windows validation and update instructions. Close Inventory Manager and run the setup into the existing full-access installation; do not uninstall first.
